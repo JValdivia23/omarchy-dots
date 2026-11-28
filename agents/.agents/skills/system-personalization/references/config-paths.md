@@ -27,8 +27,11 @@ Omarchy Quattro loads system defaults from `/usr/share/omarchy/default/hypr/`, f
 
 | File | Purpose | Customization & Edit Rules |
 |------|---------|----------------------------|
-| `hyprland.lua` | Compositor entrypoint | Sources Omarchy defaults, then loads user modules. Append `require(...)` statements or global options. |
-| `bindings.lua` | Keyboard shortcuts & hardware keys | Use `o.bind("MOD + KEY", "Description", action)`. If rebinding an existing key, call `hl.unbind("MOD + KEY")` first. |
+| `hyprland.lua` | Compositor entrypoint | Sources Omarchy defaults, sets cursor/repeat/window rules, then loads `bindings-common` and optional profile/local modules. |
+| `bindings-common.lua` | Universal personal keybindings | Backed by `~/dotfiles/core/.config/hypr/bindings-common.lua`. Holds macOS navigation, `CTRL+Arrows` focus/swap, `SUPER+R` resize submap, `SUPER+M` minimize, `SUPER+SHIFT+Y` YouTube, and Copilot context menu. |
+| `bindings-profile.lua` | Profile-specific keybindings | Optional hardware-specific bindings loaded via `pcall` (e.g. Surface detach/rotate). |
+| `bindings.lua` | Local machine keybinding overrides | Local real file (not stowed) for tool-managed blocks like `flea --default`/`flea --picker` and local dictation bindings. |
+| `omacast.lua` | Launcher override (`xps` profile) | Backed by `~/dotfiles/profiles/xps/.config/hypr/omacast.lua`. Rebinds `SUPER + Space` to `omacast:toggle`. |
 | `monitors.lua` | Display panels, resolutions, and scales | Set `hl.monitor({ output = "...", mode = "...", position = "...", scale = ... })` and export `hl.env("GDK_SCALE", ...)`. |
 | `input.lua` | Touchpad, mouse, gestures, cursor options | Use `hl.config({ input = { ... } })` and `hl.gesture({ fingers = N, direction = "...", action = "..." })`. |
 | `looknfeel.lua` | Visual styling: gaps, borders, rounding, blur, shadows | Edit decorative values inside `hl.config({ general = { ... }, decoration = { ... } })`. |
@@ -49,7 +52,7 @@ The Omarchy Shell is built with Quickshell, providing an ultra-responsive status
 | `themes/<custom-theme>/` | Custom user themes | Overlay `colors.toml`, icons, wallpapers, and fonts. Apply via `omarchy theme set <custom-theme>`. |
 | `themes/aether/` | Generated adaptive Aether theme | Managed by `omarchy-aether`, with regular runtime `colors.toml` and native `preview.png`; choose Aether through Appearance → Theme. Do not Stow generated files. |
 | `hooks/` | Automation event hooks | Executable scripts in event subdirectories (e.g. `theme-set.d/`, `workspace-changed.d/`). Install via `omarchy hook install <event> <script>`. |
-| `plugins/` | Cloned or custom Quickshell plugins | Clone stock plugins via `omarchy plugin clone <plugin>` to edit them locally in user space without modifying vendor files. |
+| `plugins/` | Cloned or custom Quickshell plugins | Custom plugins tracked in `~/dotfiles/core/.config/omarchy/plugins/` (`jairo.bar`, `jairo.spotify`, `jairo.minimized-windows`, `osesantos.vitals`) MUST be synced as **real files, not symlinks** (handled by `install.sh`'s `sync_omarchy_plugins`), because `omarchy plugin validate` rejects symlinks. Validate with `omarchy plugin validate ~/.config/omarchy/plugins/<id>`. |
 
 The universal Aether menu preference lives at `~/.config/omarchy-aether/menu.json` (backed by `core/`). Explicit `omarchy-aether integrate --yes` merges it into the existing native menu file with a backup; it does not replace the Theme action. With Aether active, Appearance → Background uses cached random candidates from the indexed library at `~/Pictures/Wallpapers/walls`. Other themes keep the stock background selector/setter. The standalone source repository is `~/Projects/omarchy-aether`; generated caches are under `~/.cache/omarchy-aether/`.
 
@@ -90,6 +93,18 @@ Shared cross-platform SSH host profiles are managed separately from the public `
 | `~/.ssh/config` | Local OpenSSH entrypoint | Managed include block inserted by `bash ~/.dotfiles-private/install.sh` (mode `600`, not a symlink). |
 | `~/.ssh/config.local` | Machine-specific `IdentityFile` and local overrides | Optional, untracked, mode `600`; included before `~/.dotfiles-private/ssh/config`. |
 | `~/.ssh/sockets/` | OpenSSH connection-sharing control sockets | Created by `install.sh` with mode `700`. |
+
+---
+
+## User Services & Input Daemons
+
+| Path | Purpose | Customization & Edit Rules |
+|------|---------|----------------------------|
+| `~/.config/edgepad/edgepad.toml` | Touchpad edge gesture configuration | Backed by `core/`. Fallback `edge_width = 0.045`; runtime width is auto-scaled to `EDGEPAD_EDGE_MM=5.0` by `~/.local/bin/edgepad-launch`. |
+| `~/.config/systemd/user/edgepad.service` | User EdgePad gesture daemon | Backed by `core/`. Starts via `edgepad-launch` (`Type=notify`). Reload via `systemctl --user daemon-reload && systemctl --user restart edgepad`. |
+| `~/.config/systemd/user/spotify-soloist.service` | Headless Spotify Connect receiver + local WS API (`--ws 127.0.0.1:0`) | Backed by `core/`. Feeds the `jairo.spotify` Quickshell bar widget via `soloist ctl trace`. |
+| `~/.config/systemd/user/onedrive.service` | Rclone OneDrive mount (`xps` profile) | Backed by `profiles/xps/`. |
+| `/etc/keyd/default.conf` | System-wide `keyd` remapping (`xps` Copilot key overload) | Deployed by `profiles/xps/setup.sh`. Validate with `keyd check /etc/keyd/default.conf`. |
 
 ---
 

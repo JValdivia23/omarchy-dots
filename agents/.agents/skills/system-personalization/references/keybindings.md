@@ -1,9 +1,11 @@
 # Keyboard Shortcuts (Keybindings)
 
-A comprehensive reference sheet of keyboard bindings on Omarchy Quattro (`omarchy` - Surface Book 3).
+A comprehensive reference sheet of keyboard bindings on Omarchy Quattro (universal `core/` bindings + active profile overrides).
 
 Configuration files:
-- User overrides: [`~/.config/hypr/bindings.lua`](file:///home/jmvp/.config/hypr/bindings.lua)
+- Universal bindings: `~/.config/hypr/bindings-common.lua` (symlinked from `~/dotfiles/core/.config/hypr/bindings-common.lua`)
+- Local overrides: `~/.config/hypr/bindings.lua` (`flea --default` & local dictation fallbacks)
+- Profile overrides: `~/.config/hypr/omacast.lua` (`xps`), `~/.config/hypr/bindings-profile.lua` (`surface` / hardware profiles)
 - System defaults: `/usr/share/omarchy/default/hypr/bindings/`
 - Interactive reference: Run `omarchy menu keybindings` or press `SUPER + K`
 
@@ -11,23 +13,26 @@ The primary modifier key is **`SUPER`** (Windows / Command key).
 
 ---
 
-## Surface Book 3 & Hardware Functions
+## Universal & Profile-Specific Hardware Functions
 
-| Shortcut | Command / Action | Description |
-|----------|------------------|-------------|
-| `SUPER` + `D` | `surface-detach` | Request hardware latch release to detach tablet |
-| `SUPER` + `R` | `surface-rotate` | Fast display transform rotation (0° → 90° → 270° → 0°) |
-| `SUPER` + `SHIFT` + `U` | `fcitx5-remote -t` | Toggle on-screen virtual keyboard panel (Fcitx5) |
-| `SUPER` + `ALT` + `K` | `~/.local/bin/hypr-toggle-altwin` | Toggle Alt / Super key swap (Mac vs PC layout) |
-| `SUPER` + `ALT` + `BACKSPACE` | `omarchy-hyprland-window-transparency-toggle` | Toggle window transparency / opacity |
-| `SUPER` + `/` | `omarchy monitor scale up` | Increase monitor scaling |
-| `SUPER` + `ALT` + `/` | `omarchy monitor scale down` | Decrease monitor scaling |
+| Shortcut | Command / Action | Scope / Description |
+|----------|------------------|---------------------|
+| `SUPER` + `R` | Enter `resize` submap | **Universal**: Interactive window resize mode (see below; overridden on Surface Book to `surface-rotate`) |
+| `SUPER` + `ALT` + `K` | `~/.local/bin/hypr-toggle-altwin` | **Universal**: Toggle Alt / Super key swap (Mac vs PC layout) |
+| `SUPER` + `ALT` + `BACKSPACE` | `omarchy-hyprland-window-transparency-toggle` | **Universal**: Toggle window transparency / opacity |
+| `SUPER` + `/` | `omarchy monitor scale up` | **Universal**: Increase monitor scaling |
+| `SUPER` + `ALT` + `/` | `omarchy monitor scale down` | **Universal**: Decrease monitor scaling |
+| `Copilot` (Tap) | `SUPER` + `SHIFT` + `code:201` → `Menu` | **Universal / XPS**: Open native right-click context menu in active window |
+| `Copilot` + Key (Hold) | `SUPER` modifier (`keyd` overload) | **XPS Profile**: Acts as pure `SUPER` in combinations (`+ Return`, `+ Space`, etc.) |
+| `SUPER` + `D` | `surface-detach` | **Surface Book Profile**: Request hardware latch release to detach tablet |
+| `SUPER` + `R` *(Surface Book)* | `surface-rotate` | **Surface Book Profile**: Fast display transform rotation (0° → 90° → 270° → 0°) |
+| `SUPER` + `SHIFT` + `U` | `fcitx5-remote -t` | **Surface Profile**: Toggle on-screen virtual keyboard panel (Fcitx5) |
 
 ---
 
 ## macOS-Style Navigation & Editing Overrides
 
-Configured in `~/.config/hypr/bindings.lua` to provide smooth, familiar text editing:
+Configured in `~/.config/hypr/bindings-common.lua` to provide smooth, familiar text editing:
 
 | Shortcut | Action | Scope / Behavior |
 |----------|--------|------------------|
@@ -62,7 +67,8 @@ Configured in `~/.config/hypr/bindings.lua` to provide smooth, familiar text edi
 | `CTRL` + `Left` / `Right` / `Up` / `Down` | Focus Window | Move focus in directional grid |
 | `CTRL` + `SHIFT` + `Left` / `Right` / `Up` / `Down` | Swap Window | Swap window position in directional grid |
 | `SUPER` + `W` | Close Window | Close the focused window |
-| `SUPER` + `M` | Minimize Window | Park the focused window; open the bar's minimized list and click a window row to restore it into the current workspace (same pool as the floating dock) |
+| `SUPER` + `M` | Minimize Window | Park the focused window via `~/.local/bin/hypr-minimize-window`; restore from the bar's `jairo.minimized-windows` widget into the current workspace (same pool as the floating dock) |
+| `SUPER` + `R` | Interactive Resize Mode | Enter Hyprland `resize` submap: `Arrows` / `SUPER + Arrows` / `H J K L` or mouse drag resize active window (`splitratio ±0.05` when tiled, `±40px` when floating); `=` resets split to `50/50`; `Esc` / `Return` / `r` / `SUPER + R` / `SUPER + Esc` exits |
 | `SUPER` + `F` | Fullscreen | Toggle fullscreen mode |
 | `SUPER` + `ALT` + `F` | Full Width | Maximize window width |
 | `SUPER` + `T` | Toggle Floating | Toggle floating / tiling state for active window |
@@ -86,7 +92,8 @@ Configured in `~/.config/hypr/bindings.lua` to provide smooth, familiar text edi
 | `SUPER` + `SHIFT` + `Return` | Browser | Zen Web Browser (`zen-browser-bin`) |
 | `SUPER` + `SHIFT` + `B` | Browser | Zen Web Browser |
 | `SUPER` + `SHIFT` + `ALT` + `B` | Browser (Private) | Zen Browser in private browsing mode |
-| `SUPER` + `SHIFT` + `F` | File Manager | Dolphin (`dolphin`) |
+| `SUPER` + `SHIFT` + `F` | File Manager | Flea GUI (`flea --gui`, configured via `flea --default` in `bindings.lua`) |
+| `SUPER` + `ALT` + `SHIFT` + `F` | File Manager (cwd) | Flea GUI opened in the active terminal's working directory (`flea --gui "$(omarchy-cmd-terminal-cwd)"`) |
 | `SUPER` + `SHIFT` + `Y` | YouTube | YouTube Web App via Brave Origin (`brave-origin`) |
 | `SUPER` + `SHIFT` + `O` | Obsidian | Obsidian markdown notes |
 | `SUPER` + `SHIFT` + `N` | Editor | Text editor (Neovim / GUI editor) |
@@ -109,6 +116,8 @@ Configured in `~/.config/hypr/bindings.lua` to provide smooth, familiar text edi
 | `SUPER` + `CTRL` + `E` | Emojis | Emoji selector menu |
 | `SUPER` + `CTRL` + `Space` | Wallpaper | Wallpaper and background selector |
 | `ALT` + `Space` | Superwhisper Dictation | Toggle speech-to-text voice dictation |
+| `SUPER` + `CTRL` + `X` | Toggle Dictation (Fallback) | `omarchy-dictation toggle` (configured in `bindings.lua` when dictation is installed) |
+| `F9` (Hold) | Push-to-Talk Dictation | Hold to record (`omarchy-dictation start` / release `stop`, in `bindings.lua`) |
 | `SUPER` + `SHIFT` + `CTRL` + `Space` | Themes | Omarchy theme switcher |
 | `SUPER` + `SHIFT` + `Space` | Top Bar | Toggle Quickshell top bar visibility |
 | `SUPER` + `CTRL` + `A` | Audio Panel | Audio volume and output settings |

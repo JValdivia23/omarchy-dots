@@ -240,42 +240,72 @@ echo "--> Generating references/current-state.md..."
 # Precompute key packages
 PACKAGE_TABLE=""
 PACKAGES=(
-    hyprland
-    omarchy
-    kitty
-    alacritty
-    foot
-    ghostty
-    firefox
-    zen-browser-bin
-    brave-origin-bin
-    grim
-    slurp
-    satty
-    swayimg
-    jq
-    wl-clipboard
-    brightnessctl
-    btop
-    dolphin
-    neovim
-    lazygit
-    surface-dtx-daemon-bin
-    iptsd
-    fcitx5
-    localsend
+    "hyprland|Core Utility"
+    "omarchy|Core Utility"
+    "kitty|Terminal Emulator"
+    "alacritty|Terminal Emulator"
+    "foot|Terminal Emulator"
+    "ghostty|Terminal Emulator"
+    "firefox|Web Browser"
+    "zen-browser-bin|Web Browser"
+    "brave-origin-bin|Web Browser / Webapps"
+    "flea|File Manager & Picker"
+    "grim|Screenshot Utility"
+    "slurp|Region Selector"
+    "satty|Screenshot Annotation"
+    "swayimg|Image Viewer"
+    "jq|JSON Processor"
+    "wl-clipboard|Wayland Clipboard"
+    "brightnessctl|Display Backlight Control"
+    "btop|System Monitor"
+    "dolphin|File Manager"
+    "neovim|Text Editor"
+    "lazygit|Git TUI"
+    "surface-dtx-daemon-bin|Surface Tablet Detach Daemon"
+    "iptsd|Intel Precise Touch & Stylus Daemon"
+    "fcitx5|Input Method Framework"
+    "localsend|Local File Sharing"
+    "superwhisper-bin|Voice Dictation"
+    "omarchy-aether|Adaptive Wallpaper Theme Engine"
+    "matugen|Material Color Generator"
+    "keyd|Keyboard Remapping Daemon"
+    "rclone|Cloud Storage Sync / Mount"
+    "snapshot|GNOME Camera App"
+    "ani-cli|Anime Streaming CLI (English/Sub/Dub)"
+    "ani-cli-mx|Anime Streaming CLI (Spanish/Mexico Sources)"
+    "wordcraft-bin|Clean-room Word Processor & CLI (\`wordcraft\`, \`wordcraft-cli\`)"
+    "gridcraft-bin|Clean-room Spreadsheet & CLI (\`gridcraft\`, \`gridcraft-cli\`)"
+    "deckcraft-bin|Clean-room Presentation App & CLI (\`deckcraft\`, \`deckcraft-cli\`)"
+    "pdfcraft-bin|Native PDF Workbench & CLI (\`pdfcraft\`, \`pdfcraft-cli\`)"
+    "storytold-office|ArtCraft Office Suite Metapackage"
+    "artcraft-launcher-bin|ArtCraft Office Suite Launcher"
 )
-for pkg in "${PACKAGES[@]}"; do
-    line=$(pacman -Q "$pkg" 2>/dev/null | awk '{printf "| %s | %s | Core Utility |\n", $1, $2}' || true)
-    if [ -n "$line" ]; then
-        PACKAGE_TABLE="${PACKAGE_TABLE}${line}\n"
+for entry in "${PACKAGES[@]}"; do
+    pkg="${entry%%|*}"
+    purpose="${entry#*|}"
+    ver=$(pacman -Q "$pkg" 2>/dev/null | awk '{print $2}' || true)
+    if [ -n "$ver" ]; then
+        PACKAGE_TABLE="${PACKAGE_TABLE}| ${pkg} | ${ver} | ${purpose} |\n"
     fi
 done
 
+if [ -x "$HOME/.local/bin/soloist" ]; then
+    soloist_ver=$("$HOME/.local/bin/soloist" --version 2>/dev/null | awk '{print $2}' || echo "installed")
+    PACKAGE_TABLE="${PACKAGE_TABLE}| soloist (local) | ${soloist_ver} | Headless Spotify Connect Receiver & Local API |\n"
+fi
+if [ -x "$HOME/.local/bin/edgepad" ]; then
+    PACKAGE_TABLE="${PACKAGE_TABLE}| edgepad (local) | local binary | Touchpad Edge Gesture Daemon |\n"
+fi
+
 DAEMON_STATUS=""
-for unit in surface-dtx-daemon "iptsd@dev-hidraw4" bluetooth ufw fcitx5; do
+for unit in surface-dtx-daemon "iptsd@dev-hidraw4" bluetooth ufw keyd fcitx5; do
     if systemctl is-active "$unit" &>/dev/null; then
-        DAEMON_STATUS="${DAEMON_STATUS}- **$unit**: \`active\`\n"
+        DAEMON_STATUS="${DAEMON_STATUS}- **$unit** (system): \`active\`\n"
+    fi
+done
+for uunit in edgepad spotify-soloist onedrive omarchy-aether-cycler.timer; do
+    if systemctl --user is-active "$uunit" &>/dev/null; then
+        DAEMON_STATUS="${DAEMON_STATUS}- **$uunit** (user): \`active\`\n"
     fi
 done
 

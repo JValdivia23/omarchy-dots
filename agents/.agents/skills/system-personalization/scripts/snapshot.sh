@@ -52,8 +52,9 @@ PACKAGES=(
     foot
     ghostty
     firefox
-    zen-browser
+    zen-browser-bin
     brave-origin-bin
+    flea
     grim
     slurp
     satty
@@ -65,15 +66,32 @@ PACKAGES=(
     dolphin
     neovim
     lazygit
-    surface-dtx-daemon
+    surface-dtx-daemon-bin
     iptsd
     fcitx5
     localsend
+    superwhisper-bin
+    omarchy-aether
+    matugen
+    keyd
+    rclone
+    snapshot
+    ani-cli
+    ani-cli-mx
+    wordcraft-bin
+    gridcraft-bin
+    deckcraft-bin
+    pdfcraft-bin
+    storytold-office
+    artcraft-launcher-bin
 )
 
 for pkg in "${PACKAGES[@]}"; do
     pacman -Q "$pkg" 2>/dev/null | awk '{printf "%-24s %s\n", $1, $2}' || true
 done
+if [ -x "$HOME/.local/bin/soloist" ]; then
+    printf "%-24s %s\n" "soloist (local)" "$("$HOME/.local/bin/soloist" --version 2>/dev/null | awk '{print $2}' || echo installed)"
+fi
 
 echo -e "\n=== HYPRLAND CONFIGURATION ERRORS ==="
 if command -v hyprctl &>/dev/null; then
@@ -90,11 +108,17 @@ fi
 echo -e "\n=== DISK MOUNTS & USAGE ==="
 df -h / /home 2>/dev/null | tail -n +2 | awk '{printf "%-15s %-6s %-6s %-6s %-5s %s\n", $1, $2, $3, $4, $5, $6}' || true
 
-echo -e "\n=== RELEVANT HARDWARE DAEMONS ==="
-for unit in surface-dtx-daemon "iptsd@dev-hidraw4" bluetooth ufw; do
+echo -e "\n=== RELEVANT HARDWARE & USER DAEMONS ==="
+for unit in surface-dtx-daemon "iptsd@dev-hidraw4" bluetooth ufw keyd; do
     if systemctl list-unit-files "$unit.service" &>/dev/null || systemctl is-active "$unit" &>/dev/null; then
         STATUS=$(systemctl is-active "$unit" 2>/dev/null || echo "inactive")
-        printf "%-30s %s\n" "$unit:" "$STATUS"
+        printf "%-30s %s (system)\n" "$unit:" "$STATUS"
+    fi
+done
+for uunit in edgepad spotify-soloist onedrive omarchy-aether-cycler.timer; do
+    if systemctl --user list-unit-files "$uunit" "$uunit.service" &>/dev/null || systemctl --user is-active "$uunit" &>/dev/null; then
+        STATUS=$(systemctl --user is-active "$uunit" 2>/dev/null || echo "inactive")
+        printf "%-30s %s (user)\n" "$uunit:" "$STATUS"
     fi
 done
 

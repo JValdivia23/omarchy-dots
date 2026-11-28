@@ -2,6 +2,35 @@
 
 A dated log of all package changes, configurations, script modifications, and hardware upgrades.
 
+## [2.50.0] - 2026-11-28
+### Changed
+- **Refreshed `system-personalization` Skill Docs, Probing Scripts & Local Sync (`xps`)** *(General User Setting + XPS Sync)*:
+  - Updated `scripts/init-skill.sh` and `scripts/snapshot.sh` to probe the extended package set (`flea`, `superwhisper-bin`, `omarchy-aether`, `matugen`, `keyd`, `rclone`, `snapshot`, `ani-cli`, `ani-cli-mx`, ArtCraft suite + `artcraft-launcher-bin`, local `soloist` and `edgepad`) and active system/user daemons (`keyd`, `edgepad`, `spotify-soloist`, `onedrive`).
+  - Re-ran `init-skill.sh --profiles "xps,laptop"` to refresh `SKILL.md`, `references/current-state.md` (`Omarchy 4.5.0` / `4.5.0-3` and current package versions), and `references/hardware.md`.
+  - Updated `references/keybindings.md` to remove legacy Surface Book 3 header/path assumptions, document universal `SUPER + R` Interactive Resize Mode, `flea --gui` file manager bindings (`SUPER + SHIFT + F`, `SUPER + ALT + SHIFT + F`), dictation fallbacks (`SUPER + CTRL + X`, hold `F9`), and scope Surface-only keys cleanly.
+  - Updated `references/config-paths.md` to document `bindings-common.lua`, `bindings-profile.lua`, `omacast.lua`, the real-files plugin sync requirement for `omarchy plugin validate`, and user services/input daemons (`edgepad`, `spotify-soloist`, `onedrive`, `/etc/keyd/default.conf`).
+  - Normalized `03-nanokvm-usb-serial-access.md` link in `references/gotchas/INDEX.md` to match the active-profile symlink convention.
+- **Fixed Local Symlinks & Plugin Validation on `xps`**:
+  - Linked missing gotchas (`06-edgepad-uaccess-uinput.md`, `08-edgepad-graphical-session-target.md`, and XPS `03-nanokvm-usb-serial-access.md`) into `~/.agents/skills/system-personalization/references/gotchas/`.
+  - Synced `~/.config/omarchy/plugins/jairo.minimized-windows` and `~/.config/omarchy/plugins/osesantos.vitals` as real files (replacing legacy Stow symlinks that failed `omarchy plugin validate`).
+  - Replaced `~/.config/systemd/user/spotify-soloist.service` copy with a relative Stow symlink to `~/dotfiles/core/.config/systemd/user/spotify-soloist.service` and ran `systemctl --user daemon-reload`.
+
+### Verification
+- `bash -n` passed on `init-skill.sh` and `snapshot.sh`; both ran cleanly and refreshed `SKILL.md`, `current-state.md`, and `hardware.md`.
+- Zero broken symlinks under `~/.agents/skills/system-personalization/references/gotchas/`.
+- `omarchy plugin validate` passed (`VALID`) for `jairo.bar`, `jairo.minimized-windows`, `jairo.spotify`, `osesantos.vitals`, and `quickshell.spotify`.
+- `systemctl --user is-active edgepad spotify-soloist onedrive` all `active`; `hyprctl configerrors` reported no errors.
+
+## [2.49.0] - 2026-11-24
+### Added
+- **ArtCraft Launcher (`artcraft-launcher-bin 0.19.2-1`)** *(General User Setting)*:
+  - Installed `artcraft-launcher-bin` (`0.19.2-1`, prebuilt AUR package from `storytold/craft-launcher`, SHA-256 verified) providing `/usr/bin/artcraft-launcher`, desktop entry `/usr/share/applications/ai.storyteller.artcraft-launcher.desktop`, and hicolor icons.
+  - Tracked `artcraft-launcher-bin` in `~/dotfiles/core/packages.txt` alongside existing Craft suite packages (`wordcraft-bin`, `gridcraft-bin`, `deckcraft-bin`, `pdfcraft-bin`, `storytold-office`).
+
+### Verification
+- `omarchy pkg present artcraft-launcher-bin` exited 0 and `artcraft-launcher --version` reported `artcraft-launcher 0.19.2`.
+- `pacman -Ql artcraft-launcher-bin` confirmed binary, `.desktop` launcher entry, icons, and metainfo installed cleanly.
+
 ## [2.48.0] - 2026-11-23
 ### Added
 - **Custom `jairo.spotify` Bar Widget Backed by Spotify Soloist Local API** *(General User Setting)*:

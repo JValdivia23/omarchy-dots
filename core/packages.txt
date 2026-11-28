@@ -20,6 +20,7 @@ gridcraft-bin
 deckcraft-bin
 pdfcraft-bin
 storytold-office
+artcraft-launcher-bin
 matugen
 zbar
 snapshot

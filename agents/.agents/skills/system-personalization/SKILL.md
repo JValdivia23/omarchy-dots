@@ -70,7 +70,7 @@ Complete documentation of this machine's configuration and personalization. This
 |----------|--------|
 | **Hostname** | `xps` |
 | **Hardware / Model** | `XPS 13 DX13260` |
-| **OS** | `Omarchy 4.5.0rc3` |
+| **OS** | `Omarchy 4.5.0` |
 | **Kernel** | `7.2.15-1-omarchy` |
 | **CPU** | `Intel(R) Core(TM) 5 320` |
 | **GPU** | `Intel Corporation Wildcat Lake [Intel Graphics]` |

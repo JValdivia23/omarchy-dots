@@ -13,7 +13,8 @@ hl.config({
     inactive_timeout = 3, -- Hide cursor after 3 seconds of inactivity (e.g. watching video)
   },
   input = {
-    repeat_rate = 0, -- Disable keyboard auto-repeat when holding keys
+    repeat_rate = 12,   -- macOS factory default (~11-12 Hz, KeyRepeat = 6)
+    repeat_delay = 375, -- macOS factory default (~375 ms, InitialKeyRepeat = 25)
   },
 })
 

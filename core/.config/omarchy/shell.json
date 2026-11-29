@@ -137,6 +137,9 @@
     {
       "builtInReceiver": "Off",
       "id": "quickshell.spotify"
+    },
+    {
+      "id": "io.github.n1c01a5.accent-hold"
     }
   ],
   "version": 1

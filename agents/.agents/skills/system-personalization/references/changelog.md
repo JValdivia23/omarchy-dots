@@ -2,6 +2,29 @@
 
 A dated log of all package changes, configurations, script modifications, and hardware upgrades.
 
+## [2.52.0] - 2026-11-28
+### Added
+- **macOS-Style Press-and-Hold Accent Picker (`io.github.n1c01a5.accent-hold`)** *(General User Setting)*:
+  - Installed and enabled [`n1c01a5/omarchy-accent-hold`](https://github.com/n1c01a5/omarchy-accent-hold) via `omarchy plugin add https://github.com/n1c01a5/omarchy-accent-hold --enable --yes` into `~/.config/omarchy/plugins/io.github.n1c01a5.accent-hold`.
+  - Enabled `{ "id": "io.github.n1c01a5.accent-hold" }` in `core/.config/omarchy/shell.json`.
+  - Provides macOS-style accent popups when holding `a, c, e, i, l, n, o, s, u, y, z` (opening 60 ms before `input.repeat_delay` = 375 ms, using `wtype`), while keeping normal auto-repeat on Backspace, arrows, Space, and unmapped keys.
+  - Restarted `omarchy-fcitx5.service` so Wayland input-method sessions pick up the updated `repeat_rate = 12` / `repeat_delay = 375` settings.
+
+### Verification
+- `omarchy plugin validate ~/.config/omarchy/plugins/io.github.n1c01a5.accent-hold` exited 0.
+- `hyprctl binds` confirmed `Accent Hold: ...` Lua binds loaded; `hyprctl configerrors` reported 0 errors.
+- `systemctl --user is-active omarchy-fcitx5.service` reported `active`.
+
+## [2.51.0] - 2026-11-28
+### Changed
+- **Set macOS-Default Keyboard Auto-Repeat Universally (`core/.config/hypr/hyprland.lua`)** *(General User Setting)*:
+  - Updated `input` in `core/.config/hypr/hyprland.lua` from `repeat_rate = 0` (auto-repeat disabled) to `repeat_rate = 12` (~11–12 Hz, matching macOS `KeyRepeat = 6`) and `repeat_delay = 375` (~375 ms, matching macOS `InitialKeyRepeat = 25`).
+
+### Verification
+- `hyprctl reload` returned `ok`.
+- `hyprctl configerrors` reported 0 errors.
+- `hyprctl getoption input:repeat_rate` reported `int: 12` (`set: true`); `hyprctl getoption input:repeat_delay` reported `int: 375` (`set: true`).
+
 ## [2.50.0] - 2026-11-28
 ### Changed
 - **Refreshed `system-personalization` Skill Docs, Probing Scripts & Local Sync (`xps`)** *(General User Setting + XPS Sync)*:

@@ -1,10 +1,11 @@
 [Unit]
 Description=Spotify Soloist Connect Receiver
-After=network-online.target pipewire.service pipewire-pulse.service
-Wants=network-online.target
+After=pipewire.service pipewire-pulse.service
 
 [Service]
 Type=simple
+# The user manager cannot order startup against the system's network-online target.
+ExecStartPre=/usr/bin/nm-online --quiet --timeout=30
 ExecStart=%h/.local/bin/soloist --device-name "XPS Soloist" --cache-size 256 --ws 127.0.0.1:0
 Restart=on-failure
 RestartSec=5

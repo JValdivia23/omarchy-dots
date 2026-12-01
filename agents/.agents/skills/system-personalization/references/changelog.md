@@ -2,6 +2,15 @@
 
 A dated log of all package changes, configurations, script modifications, and hardware upgrades.
 
+## [2.57.0] - 2026-11-30
+### Fixed
+- **Fixed Spotify Soloist sign-in at boot** *(General User Setting)*:
+  - Soloist tried to restore its session before Wi-Fi connected. The user unit at `core/.config/systemd/user/spotify-soloist.service` now waits for NetworkManager and retries if the wait times out. See the [startup issue](gotchas/18-spotify-soloist-login-before-wifi.md).
+
+### Verification
+- `systemd-analyze --user verify` passed. An isolated user-service test confirmed that the wait blocks startup while offline and a retry starts the service after connectivity returns.
+- `soloist ctl status` reported `logged in: yes`. Omarchy Spotify connected to XPS Soloist and `wpctl status` showed Spotify routed to the speakers during playback.
+
 ## [2.52.0] - 2026-11-28
 ### Added
 - **macOS-Style Press-and-Hold Accent Picker (`io.github.n1c01a5.accent-hold`)** *(General User Setting)*:

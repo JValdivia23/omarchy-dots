@@ -96,6 +96,9 @@
           "id": "omarchy.network"
         },
         {
+          "id": "omarchy.mv7plus"
+        },
+        {
           "id": "omarchy.audio"
         },
         {
@@ -116,15 +119,14 @@
   },
   "dock": {
     "pinned": [
-      "org.gnome.Nautilus",
-      "chromium",
+      "folio",
       "foot",
       "omacalc",
       "omawrite",
-      "X",
       "YouTube"
     ],
-    "position": "bottom"
+    "position": "bottom",
+    "visibility": "hidden"
   },
   "idle": {
     "lock": 300,

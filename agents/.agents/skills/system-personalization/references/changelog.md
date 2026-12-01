@@ -2,6 +2,19 @@
 
 A dated log of all package changes, configurations, script modifications, and hardware upgrades.
 
+## [2.58.0] - 2026-12-01
+### Fixed
+- **Rebased Locked `jairo.bar` onto Omarchy `4.6.0rc2-1` & Restored `shell.json`** *(General User Setting)*:
+  - After upgrading to `omarchy 4.6.0rc2-1`, the Nov 4 `jairo.bar` clone failed to load (`ScreenMoveRemap is not a type`), causing `omarchy-shell` to fall back to `omarchy.bar`; a subsequent `omarchy refresh shell` reset `~/.config/omarchy/shell.json` to stock defaults.
+  - Rebased `~/dotfiles/core/.config/omarchy/plugins/jairo.bar/` onto `/usr/share/omarchy/shell/plugins/bar/`, re-applied only the `barLocked` + `Super`-drag protection patch in `Bar.qml`, and synced real files to `~/.config/omarchy/plugins/jairo.bar/`.
+  - Restored pre-refresh `~/.config/omarchy/shell.json.bak.1796108830` into `~/dotfiles/core/.config/omarchy/shell.json` (preserving `jairo.bar`, `locked: true`, custom bar widgets, plugins, `omarchy.mv7plus`, and `dock.visibility: "hidden"`) and re-symlinked `~/.config/omarchy/shell.json` → `../../dotfiles/core/.config/omarchy/shell.json`.
+  - Documented the upstream bar-clone rebase caveat in `references/gotchas/07-omarchy-bar-accidental-drag-removal.md`.
+
+### Verification
+- `omarchy plugin validate ~/.config/omarchy/plugins/jairo.bar` exited 0 (`VALID`); `python3 -m json.tool ~/.config/omarchy/shell.json` passed.
+- `omarchy restart shell` loaded `jairo.bar` (`omarchy plugin list`: `jairo.bar` `enabled`, `omarchy.bar` `disabled`) with zero QML errors in `journalctl --user`.
+- `omarchy-shell shell debugBarGeometry` confirmed all custom left/center/right/tray widgets (`osesantos.vitals`, `jairo.spotify`, `omarchy.clock`, `omarchy.elsewhen`, `com.omastorm.radar`, `superwhisper.panel`) rendered cleanly.
+
 ## [2.57.0] - 2026-11-30
 ### Fixed
 - **Fixed Spotify Soloist sign-in at boot** *(General User Setting)*:
@@ -10,6 +23,50 @@ A dated log of all package changes, configurations, script modifications, and ha
 ### Verification
 - `systemd-analyze --user verify` passed. An isolated user-service test confirmed that the wait blocks startup while offline and a retry starts the service after connectivity returns.
 - `soloist ctl status` reported `logged in: yes`. Omarchy Spotify connected to XPS Soloist and `wpctl status` showed Spotify routed to the speakers during playback.
+
+## [2.56.0] - 2026-11-29
+### Added
+- **Installed `hypruse` (`0.15.3-1`) from AUR and Registered Global Agent Skill** *(General User Setting)*:
+  - Installed `hypruse 0.15.3-1` (plus `python-mcp 2.3.0-2` and build/runtime deps) via `yay --sudo pkexec --sudoflags "" -S --noconfirm --needed hypruse` after running a full `omarchy update`.
+  - Installed the global `hypruse` agent skill via `hypruse skill install` into `~/.agents/skills/hypruse` and linked it into all detected agents (`antigravity` at `~/.gemini/config/skills/hypruse`, `claude-code`, `codex`, `gemini`, `hermes`, `opencode`, `pi`) without registering an upfront MCP server.
+
+### Changed
+- **Enabled Chromium & Obsidian Renderer Accessibility Flags for `hypruse`** *(General User Setting)*:
+  - Added `--force-renderer-accessibility` to `~/.config/chromium-flags.conf` and `~/.config/obsidian/user-flags.conf` so `hypruse` (`ui`, `click_ui`, background mode) can target UI controls by name via AT-SPI instead of falling back to screenshots.
+
+### Verification
+- `hypruse doctor` passed all 9 checks (`dependencies`, `session`, `events`, `pointer`, `screenshot`, `window shots` with `grim -T`, `accessibility`, `mode`, and `skill`).
+- `hypruse desktop` returned the live Hyprland monitor, workspace, window, and layer tree cleanly.
+
+## [2.55.0] - 2026-11-29
+### Added
+- **Installed `openai-codex-desktop` (`26.1111.21308-1`) from the Omarchy Repository** *(General User Setting)*:
+  - Installed the official ChatGPT desktop app with Codex via `pkexec pacman -S --noconfirm --needed --disable-download-timeout openai-codex-desktop` (retried with `--disable-download-timeout` after an initial 10s connection timeout to `pkgs.omarchy.org`).
+  - Provides `/usr/bin/chatgpt`, `/usr/bin/codex-desktop`, and `/usr/share/applications/chatgpt.desktop`.
+
+### Verification
+- `pacman -Q openai-codex-desktop` confirmed `openai-codex-desktop 26.1111.21308-1`.
+- `pacman -Ql openai-codex-desktop` confirmed `/usr/bin/chatgpt`, `/usr/bin/codex-desktop`, and `/usr/share/applications/chatgpt.desktop`.
+
+## [2.54.0] - 2026-11-28
+### Changed
+- **Updated `typecraft.omacast` Plugin (`98bd0bb` → `283fee5`)** *(XPS / Omarchy Shell Plugin)*:
+  - Updated `~/.config/omarchy/plugins/typecraft.omacast` via `omarchy plugin update typecraft.omacast --yes` (+49 upstream commits from `typecraft-dev/oma-cast`, including instant-open performance improvements, `Super+HJKL` navigation, theme switching, Script Commands, and scaled/disconnected output overlay fixes).
+
+### Verification
+- `git -C ~/.config/omarchy/plugins/typecraft.omacast rev-parse --short HEAD` confirmed `283fee5`.
+- `omarchy plugin validate ~/.config/omarchy/plugins/typecraft.omacast` passed (`VALID`).
+- `omacast doctor` reported all checks `ok` (IPC, `system.healthPing`, zero QML errors, `/home/jairo/.config/hypr/omacast.lua` intact); `hyprctl configerrors` reported no errors.
+
+## [2.53.0] - 2026-11-28
+### Changed
+- **Default Markdown Application Set to Omawrite (`~/.config/mimeapps.list`)** *(General User Setting)*:
+  - Set `omawrite.desktop` as the explicit default handler for `text/markdown` and `text/x-markdown` via `xdg-mime default omawrite.desktop text/markdown text/x-markdown`.
+  - Prevents `ai.storyteller.wordcraft.desktop` (from `wordcraft-bin`) from taking over `.md` files via alphabetical fallback in `/usr/share/applications/mimeinfo.cache`.
+
+### Verification
+- `xdg-mime query default text/markdown` and `xdg-mime query default text/x-markdown` both returned `omawrite.desktop`.
+- `gio mime text/markdown` and `gio mime text/x-markdown` both confirmed `Default application: omawrite.desktop`.
 
 ## [2.52.0] - 2026-11-28
 ### Added

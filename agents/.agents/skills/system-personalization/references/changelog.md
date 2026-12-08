@@ -54,9 +54,10 @@ A dated log of all package changes, configurations, script modifications, and ha
   - Updated `install.sh` to build `edgepad` from source via Cargo on `aarch64` (upstream only publishes `x86_64` binaries), added per-package AUR fallback, and added a Polkit reason banner before `pkexec`.
   - Updated `init-skill.sh` to detect Apple Silicon GPUs and `macsmc-battery` power supply entries.
 
-- **Quick Spotify (`JValdivia23/Quick-Spotify`) Integration** *(General User Setting)*:
+- **Quick Spotify (`JValdivia23/Quick-Spotify`) Integration & Soloist Idle Fix** *(General User Setting)*:
   - Installed `JValdivia23/Quick-Spotify` (`quickshell.spotify`) natively via `omarchy plugin add https://github.com/JValdivia23/Quick-Spotify.git --enable --yes`, compiled `/home/jairo/.local/lib/omarchy-spotify/omarchy-spotify-backend` natively for `aarch64`, and added it to `profiles/macbook/setup.sh`.
-  - Enabled `"soloistReceiver": "On"` alongside `"builtInReceiver": "Off"` for `quickshell.spotify` in `core/.config/omarchy/shell.json`.
+  - Configured `quickshell.spotify` in `core/.config/omarchy/shell.json` (`builtInReceiver: "Off"`, `soloistReceiver: "On"`, `idleShutdownMinutes: 0`) and removed the duplicate `bar.layout.left` entry so `jairo.spotify` remains the sole Spotify bar widget.
+  - Patched `Service.qml` in `JValdivia23/Quick-Spotify` so `idleTimer` does not stop an active Soloist session (`root.hasMedia || root.soloist.activeDevice`) and refreshes `lastActivityAt` when Soloist starts, activates, or emits playback updates.
   - Updated `core/.config/omarchy/plugins/jairo.spotify/BarWidget.qml` to auto-detect both `~/.local/lib/quick-spotify/soloist` (`quick-spotify-soloist.service`) and `~/.local/bin/soloist` (`spotify-soloist.service`), and synced real files to `~/.config/omarchy/plugins/jairo.spotify/`.
 
 ### Verification

@@ -55,9 +55,6 @@
           "id": "omarchy.workspaces"
         },
         {
-          "id": "quickshell.spotify"
-        },
-        {
           "id": "osesantos.vitals",
           "module": "cpu",
           "widget": "text"
@@ -142,6 +139,7 @@
     {
       "builtInReceiver": "Off",
       "id": "quickshell.spotify",
+      "idleShutdownMinutes": 0,
       "soloistReceiver": "On"
     },
     {

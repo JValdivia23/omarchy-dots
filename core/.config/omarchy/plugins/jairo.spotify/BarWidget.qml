@@ -12,7 +12,6 @@ BarWidget {
   moduleName: "jairo.spotify"
 
   readonly property string homeDir: Quickshell.env("HOME") || ""
-  readonly property string soloistBin: homeDir + "/.local/bin/soloist"
   readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
   readonly property color muted: Commons.Color.muted
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
@@ -26,7 +25,7 @@ BarWidget {
   readonly property bool opened: popupOpen
 
   property bool connected: false
-  property string deviceName: "XPS Soloist"
+  property string deviceName: "Quick Spotify"
   property bool loggedIn: false
   property bool deviceActive: false
   property bool playing: false
@@ -76,8 +75,11 @@ BarWidget {
   }
 
   function runCtl(args) {
-    if (!soloistBin) return
-    var cmd = [soloistBin, "ctl"]
+    var cmd = [
+      "bash", "-c",
+      "bin=\"$HOME/.local/lib/quick-spotify/soloist\"; [ -x \"$bin\" ] || bin=\"$HOME/.local/bin/soloist\"; [ -x \"$bin\" ] || bin=\"$(command -v soloist 2>/dev/null || true)\"; [ -x \"$bin\" ] && exec \"$bin\" ctl \"$@\"",
+      "_"
+    ]
     for (var i = 0; i < args.length; i++) cmd.push(String(args[i]))
     Quickshell.execDetached(cmd)
   }
@@ -138,14 +140,20 @@ BarWidget {
   function startSoloist() {
     if (serviceProc.running) return
     serviceBusy = true
-    serviceProc.command = ["systemctl", "--user", "start", "spotify-soloist.service"]
+    serviceProc.command = [
+      "bash", "-c",
+      "unit=spotify-soloist.service; [ -f \"$HOME/.config/systemd/user/quick-spotify-soloist.service\" ] && unit=quick-spotify-soloist.service; exec systemctl --user start \"$unit\""
+    ]
     serviceProc.running = true
   }
 
   function stopSoloist() {
     if (serviceProc.running) return
     serviceBusy = true
-    serviceProc.command = ["systemctl", "--user", "stop", "spotify-soloist.service"]
+    serviceProc.command = [
+      "bash", "-c",
+      "unit=spotify-soloist.service; [ -f \"$HOME/.config/systemd/user/quick-spotify-soloist.service\" ] && unit=quick-spotify-soloist.service; exec systemctl --user stop \"$unit\""
+    ]
     serviceProc.running = true
   }
 
@@ -197,7 +205,10 @@ BarWidget {
   Process {
     id: traceProc
     running: true
-    command: [root.soloistBin, "ctl", "trace"]
+    command: [
+      "bash", "-c",
+      "bin=\"$HOME/.local/lib/quick-spotify/soloist\"; [ -x \"$bin\" ] || bin=\"$HOME/.local/bin/soloist\"; [ -x \"$bin\" ] || bin=\"$(command -v soloist 2>/dev/null || true)\"; [ -x \"$bin\" ] && exec \"$bin\" ctl trace; exit 1"
+    ]
     stdout: SplitParser {
       onRead: function(line) { root.handleTraceLine(line) }
     }

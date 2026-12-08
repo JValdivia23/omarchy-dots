@@ -129,6 +129,11 @@ if [ -n "$MANUAL_PROFILES" ]; then
     echo "    Selection: Manually specified by user -> '$ACTIVE_PROFILES'"
 else
     DETECTED=()
+    # Check for Apple MacBook (Apple Silicon / Intel)
+    if [[ "${SYS_VENDOR,,}" =~ apple ]] || [[ "${SYS_PRODUCT_NAME,,}" =~ macbook ]]; then
+        DETECTED+=("macbook")
+    fi
+
     # Check for Dell XPS
     if [[ "${SYS_PRODUCT_NAME,,}" =~ xps ]]; then
         DETECTED+=("xps")
@@ -309,7 +314,11 @@ exit "\${rc:-1}"
 EOF
         chmod 700 "$ELEVATE_DIR/bin/sudo"
 
-        pkexec bash "$ELEVATE_DIR/worker.sh" "$ELEVATE_DIR" </dev/null >/dev/null 2>"$ELEVATE_DIR/worker.err" &
+        local pk_cmd=(bash "$ELEVATE_DIR/worker.sh" "$ELEVATE_DIR")
+        if command -v omarchy-shell &>/dev/null; then
+            omarchy-shell -q omarchy.polkit expect "${pk_cmd[*]}" "Omarchy dotfiles installer needs privileges for packages and udev rules" 2>/dev/null || true
+        fi
+        pkexec "${pk_cmd[@]}" </dev/null >/dev/null 2>"$ELEVATE_DIR/worker.err" &
         ELEVATE_WORKER_PID=$!
 
         while true; do
@@ -527,15 +536,30 @@ install_packages_from_files() {
         fi
     fi
 
-    # 2. Install missing AUR packages in one batch
+    # 2. Install missing AUR packages in one batch (with per-package fallback if any fails, e.g. x86_64-only AUR bins on aarch64)
     if [ ${#missing_aur_pkgs[@]} -gt 0 ]; then
         echo "    Installing AUR packages: ${missing_aur_pkgs[*]}..."
         if [ "$DRY_RUN" = true ]; then
             echo "    [dry-run] Would install via AUR (omarchy pkg aur add / yay): ${missing_aur_pkgs[*]}"
         elif command -v omarchy &>/dev/null; then
-            omarchy pkg aur add "${missing_aur_pkgs[@]}" || true
+            if ! omarchy pkg aur add "${missing_aur_pkgs[@]}"; then
+                if [ ${#missing_aur_pkgs[@]} -gt 1 ]; then
+                    echo "    Batch AUR install had errors; retrying remaining AUR packages individually..."
+                    for aur_pkg in "${missing_aur_pkgs[@]}"; do
+                        pacman -Q "$aur_pkg" &>/dev/null && continue
+                        omarchy pkg aur add "$aur_pkg" || echo "    Warning: Skipping unavailable AUR package '$aur_pkg'" >&2
+                    done
+                fi
+            fi
         elif command -v yay &>/dev/null; then
-            yay -S --needed --noconfirm "${missing_aur_pkgs[@]}" || true
+            if ! yay -S --needed --noconfirm "${missing_aur_pkgs[@]}"; then
+                if [ ${#missing_aur_pkgs[@]} -gt 1 ]; then
+                    for aur_pkg in "${missing_aur_pkgs[@]}"; do
+                        pacman -Q "$aur_pkg" &>/dev/null && continue
+                        yay -S --needed --noconfirm "$aur_pkg" || echo "    Warning: Skipping unavailable AUR package '$aur_pkg'" >&2
+                    done
+                fi
+            fi
         else
             echo "    Warning: Neither omarchy nor yay found to install AUR packages: ${missing_aur_pkgs[*]}" >&2
         fi
@@ -653,15 +677,56 @@ if [ "$DO_STOW" = true ]; then
                  "$HOME/.agents/skills/system-personalization"
     fi
 
-    # Ensure edgepad binary is present for core touchpad gestures
-    if [ ! -f "$DOTFILES_DIR/core/.local/bin/edgepad" ]; then
-        echo "--> Downloading edgepad binary from GitHub Releases..."
-        if [ "$DRY_RUN" = false ]; then
-            mkdir -p "$DOTFILES_DIR/core/.local/bin"
-            curl -fsSL https://github.com/assembledev/edgepad/releases/latest/download/edgepad-x86_64-unknown-linux-musl -o "$DOTFILES_DIR/core/.local/bin/edgepad"
-            chmod +x "$DOTFILES_DIR/core/.local/bin/edgepad"
+    # Ensure edgepad binary is present and matches host architecture for core touchpad gestures
+    HOST_ARCH="$(uname -m)"
+    EDGEPAD_BIN="$DOTFILES_DIR/core/.local/bin/edgepad"
+    EDGEPAD_NEEDS_INSTALL=false
+    if [ ! -x "$EDGEPAD_BIN" ]; then
+        EDGEPAD_NEEDS_INSTALL=true
+    elif command -v file &>/dev/null; then
+        edgepad_file_info="$(file -b "$EDGEPAD_BIN" 2>/dev/null || true)"
+        if [ "$HOST_ARCH" = "aarch64" ] && [[ "$edgepad_file_info" != *"ARM aarch64"* ]]; then
+            EDGEPAD_NEEDS_INSTALL=true
+        elif [ "$HOST_ARCH" = "x86_64" ] && [[ "$edgepad_file_info" != *"x86-64"* ]]; then
+            EDGEPAD_NEEDS_INSTALL=true
+        fi
+    fi
+
+    if [ "$EDGEPAD_NEEDS_INSTALL" = true ]; then
+        mkdir -p "$DOTFILES_DIR/core/.local/bin"
+        if [ "$HOST_ARCH" = "x86_64" ]; then
+            echo "--> Downloading edgepad binary (x86_64) from GitHub Releases..."
+            if [ "$DRY_RUN" = false ]; then
+                curl -fsSL https://github.com/assembledev/edgepad/releases/latest/download/edgepad-x86_64-unknown-linux-musl -o "$EDGEPAD_BIN"
+                chmod +x "$EDGEPAD_BIN"
+            else
+                echo "    [dry-run] Would download edgepad x86_64 binary to core/.local/bin/edgepad"
+            fi
         else
-            echo "    [dry-run] Would download edgepad binary to core/.local/bin/edgepad"
+            echo "--> Building edgepad from source for $HOST_ARCH (no prebuilt release binary)..."
+            if [ "$DRY_RUN" = false ]; then
+                if ! command -v cargo &>/dev/null; then
+                    echo "    Installing rust toolchain to compile edgepad..."
+                    run_elevated pacman -S --needed --noconfirm rust || true
+                fi
+                if command -v cargo &>/dev/null; then
+                    EDGEPAD_SRC="${EDGEPAD_SRC_DIR:-$HOME/Projects/edgepad}"
+                    if [ ! -d "$EDGEPAD_SRC/.git" ]; then
+                        mkdir -p "$(dirname "$EDGEPAD_SRC")"
+                        git clone --depth 1 https://github.com/assembledev/edgepad.git "$EDGEPAD_SRC" || true
+                    fi
+                    if [ -f "$EDGEPAD_SRC/Cargo.toml" ]; then
+                        (cd "$EDGEPAD_SRC" && cargo build --release) && \
+                            cp "$EDGEPAD_SRC/target/release/edgepad" "$EDGEPAD_BIN" && \
+                            chmod +x "$EDGEPAD_BIN" || \
+                            echo "    Warning: Failed to build edgepad from source for $HOST_ARCH" >&2
+                    fi
+                else
+                    echo "    Warning: cargo not available; skipping edgepad build on $HOST_ARCH" >&2
+                fi
+            else
+                echo "    [dry-run] Would clone & cargo build assembledev/edgepad for $HOST_ARCH into core/.local/bin/edgepad"
+            fi
         fi
     fi
 

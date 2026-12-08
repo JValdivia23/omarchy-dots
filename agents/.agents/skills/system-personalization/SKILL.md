@@ -1,11 +1,11 @@
 ---
 name: system-personalization
-description: "Comprehensive system personalization tracker for xps (XPS 13 DX13260) — OS, hardware, configs, keybindings, modular gotchas, and changelog. Self-improving: update after every change."
+description: "Comprehensive system personalization tracker for jairo-apple-macbookpro (MacBook Pro (16-inch, M4 Pro)) — OS, hardware, configs, keybindings, modular gotchas, and changelog. Self-improving: update after every change."
 version: 2.0.0
 tags: [system, personalization, dotfiles, desktop, hyprland, lua, omarchy, gotchas, changelog]
 ---
 
-# System Personalization (`xps` - XPS 13 DX13260)
+# System Personalization (`jairo-apple-macbookpro` - MacBook Pro (16-inch, M4 Pro))
 
 Complete documentation of this machine's configuration and personalization. This is a **self-improving skill** — after any system configuration change, software install, or gotcha discovery, update this skill's references ([`references/changelog.md`](references/changelog.md) and individual gotchas in [`references/gotchas/`](references/gotchas/INDEX.md)).
 
@@ -68,14 +68,14 @@ Complete documentation of this machine's configuration and personalization. This
 
 | Category | Detail |
 |----------|--------|
-| **Hostname** | `xps` |
-| **Hardware / Model** | `XPS 13 DX13260` |
-| **OS** | `Omarchy 4.5.0` |
-| **Kernel** | `7.2.15-1-omarchy` |
-| **CPU** | `Intel(R) Core(TM) 5 320` |
-| **GPU** | `Intel Corporation Wildcat Lake [Intel Graphics]` |
-| **Primary Display** | `eDP-1 (2560x1600@120Hz, scale 1.25)` |
-| **Active Profiles** | `xps,laptop` |
+| **Hostname** | `jairo-apple-macbookpro` |
+| **Hardware / Model** | `MacBook Pro (16-inch, M4 Pro)` |
+| **OS** | `Arch Linux ARM` |
+| **Kernel** | `7.3.0-11-1-ARCH` |
+| **CPU** | `Apple M4 Pro` |
+| **GPU** | `Apple M4 Pro Integrated GPU` |
+| **Primary Display** | `eDP-1 (3456x2234@120Hz, scale 2)` |
+| **Active Profiles** | `macbook,laptop` |
 
 ---
 

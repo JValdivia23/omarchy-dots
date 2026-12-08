@@ -2,6 +2,26 @@
 
 A dated log of all package changes, configurations, script modifications, and hardware upgrades.
 
+## [2.59.0] - 2026-12-08
+### Added
+- **Apple MacBook Pro (16-inch, M4 Pro / `aarch64`) Profile (`profiles/macbook/`)** *(Device-Specific Setting)*:
+  - Added dedicated `profiles/macbook/` profile with `monitors.lua` (`eDP-1` `3456x2234@120Hz` @ `2.0x` scale + auto external), `input.lua` (`apple-mtp-multi-touch` natural scroll, tap-to-click, clickfinger, and 3/4-finger gestures unsetting Omarchy 4.6 defaults first), `omacast.lua` (`Super+Space` -> `omacast:toggle`), `packages.txt` (`brightnessctl`, `rclone`), `setup.sh` (installs/enables `com.omastorm.radar`, `typecraft.omacast`, `io.github.n1c01a5.accent-hold`), `.stow-local-ignore`, and `gotchas/README.md`.
+- **Architecture-Aware `edgepad` & MacBook Detection (`install.sh`, `init-skill.sh`)** *(General User Setting)*:
+  - Added Apple MacBook auto-detection (`macbook,laptop`) in `install.sh` and `init-skill.sh`.
+  - Updated `install.sh` to build `edgepad` from source via Cargo on `aarch64` (upstream only publishes `x86_64` binaries), added per-package AUR fallback, and added a Polkit reason banner before `pkexec`.
+  - Updated `init-skill.sh` to detect Apple Silicon GPUs and `macsmc-battery` power supply entries.
+
+- **Quick Spotify (`JValdivia23/Quick-Spotify`) Integration** *(General User Setting)*:
+  - Installed `JValdivia23/Quick-Spotify` (`quickshell.spotify`) natively via `omarchy plugin add https://github.com/JValdivia23/Quick-Spotify.git --enable --yes`, compiled `/home/jairo/.local/lib/omarchy-spotify/omarchy-spotify-backend` natively for `aarch64`, and added it to `profiles/macbook/setup.sh`.
+  - Enabled `"soloistReceiver": "On"` alongside `"builtInReceiver": "Off"` for `quickshell.spotify` in `core/.config/omarchy/shell.json`.
+  - Updated `core/.config/omarchy/plugins/jairo.spotify/BarWidget.qml` to auto-detect both `~/.local/lib/quick-spotify/soloist` (`quick-spotify-soloist.service`) and `~/.local/bin/soloist` (`spotify-soloist.service`), and synced real files to `~/.config/omarchy/plugins/jairo.spotify/`.
+
+### Verification
+- Full `./install.sh` run completed cleanly (exit 0) on `jairo-apple-macbookpro` (`Arch Linux ARM`, Omarchy `4.6.0`), installing all core/AUR/profile packages, building `omarchy-aether 0.2.0` and `edgepad 0.4.1` natively for `aarch64`, stowing `core`, `macbook`, and `agents`, syncing 1,637 wallpapers from `JValdivia23/walls`, and personalizing `system-personalization` (`SKILL.md`, `hardware.md`, `current-state.md`).
+- `hyprctl reload && hyprctl configerrors` returned clean (`ok`, zero errors).
+- `systemctl --user status edgepad.service` confirmed `active (running)` (`edgepad 0.4.1 ready on /dev/input/event1`).
+- `omarchy plugin validate` passed on `quickshell.spotify` and `jairo.spotify`; `omarchy restart shell` loaded all plugins (`jairo.bar`, `jairo.minimized-windows`, `jairo.spotify`, `quickshell.spotify`, `osesantos.vitals`, `com.omastorm.radar`, `typecraft.omacast`, `io.github.n1c01a5.accent-hold`, `superwhisper.panel`) with zero warnings/QML errors in `journalctl --user -u omarchy-shell`.
+
 ## [2.58.0] - 2026-12-01
 ### Fixed
 - **Rebased Locked `jairo.bar` onto Omarchy `4.6.0rc2-1` & Restored `shell.json`** *(General User Setting)*:

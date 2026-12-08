@@ -93,7 +93,11 @@ if command -v lspci &>/dev/null; then
     SYS_GPU=$(lspci 2>/dev/null | grep -i -E "vga|3d" | sed -e 's/.*controller: //;s/.*controller [0-9a-fA-F:]* //;s/ (rev .*//' | tr '\n' ';' | sed -e 's/;$//;s/;/ \/ /g' || true)
 fi
 if [ -z "$SYS_GPU" ]; then
-    SYS_GPU="Integrated Graphics"
+    if [[ "${SYS_CPU,,}" =~ apple ]]; then
+        SYS_GPU="${SYS_CPU} Integrated GPU"
+    else
+        SYS_GPU="Integrated Graphics"
+    fi
 fi
 echo "-> GPU:             $SYS_GPU"
 
@@ -121,6 +125,10 @@ if [ -n "$ACTIVE_PROFILES_ARG" ]; then
     SYS_ACTIVE_PROFILES="$ACTIVE_PROFILES_ARG"
 else
     DETECTED=()
+    # Check for Apple MacBook
+    if [[ "${SYS_PRODUCT_NAME,,}" =~ macbook ]]; then
+        DETECTED+=("macbook")
+    fi
     # Check for Dell XPS
     if [[ "${SYS_PRODUCT_NAME,,}" =~ xps ]]; then
         DETECTED+=("xps")
@@ -179,7 +187,7 @@ fi
 
 BATTERY_INFO=""
 if [ -d /sys/class/power_supply ]; then
-    for bat in /sys/class/power_supply/BAT*; do
+    for bat in /sys/class/power_supply/BAT* /sys/class/power_supply/*battery*; do
         if [ -d "$bat" ]; then
             bname=$(basename "$bat")
             bcap=$(cat "$bat/capacity" 2>/dev/null || echo "Unknown")

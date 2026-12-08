@@ -55,6 +55,9 @@
           "id": "omarchy.workspaces"
         },
         {
+          "id": "quickshell.spotify"
+        },
+        {
           "id": "osesantos.vitals",
           "module": "cpu",
           "widget": "text"
@@ -138,7 +141,8 @@
     },
     {
       "builtInReceiver": "Off",
-      "id": "quickshell.spotify"
+      "id": "quickshell.spotify",
+      "soloistReceiver": "On"
     },
     {
       "id": "io.github.n1c01a5.accent-hold"

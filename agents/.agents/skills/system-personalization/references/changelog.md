@@ -2,6 +2,23 @@
 
 A dated log of all package changes, configurations, script modifications, and hardware upgrades.
 
+## [2.61.0] - 2026-12-08
+### Added
+- **MacBook Profile Gotcha (`profiles/macbook/gotchas/01-macbook-arm64-steam-fex-and-dota2.md`)** *(Device-Specific Setting)*:
+  - Documented ARM64 Steam (`omarchy-steam-fex` + `user4k=on`) missing x86-64/x86 `sdk64`/`sdk32` symlinks breaking `SteamAPI_Init()` for FEX-emulated Linux games, and the Dota 2 global shadow map (`Shadow Quality`) corruption on Apple M4 Pro Honeykrisp (`mesa-aurora 26.3.0_devel`).
+
+### Fixed
+- **Restored x86-64/x86 Steam SDK Symlinks for FEX Linux Games (`~/.steam/sdk64`, `~/.steam/sdk32`, `profiles/macbook/setup.sh`)** *(Device-Specific Setting)*:
+  - Created `~/.steam/sdk64 -> /home/jairo/.local/share/Steam/linux64` and `~/.steam/sdk32 -> /home/jairo/.local/share/Steam/linux32` alongside native ARM64 Steam's `sdkarm64` symlink, and added an idempotent guard to `profiles/macbook/setup.sh`.
+  - Resolved `SteamAPI_Init(): Failed to load module '/home/jairo/.steam/sdk64/steamclient.so'` and early `SIGSEGV` crashes in Dota 2 under Steam Linux Runtime 3.0 (`sniper`) + FEX-Emu.
+- **Resolved Dota 2 Highground/Lowground Ground Noise Artifacts with Shadows Enabled** *(Device-Specific Setting)*:
+  - Launching Dota 2 with `AGX_MESA_DEBUG=nopreamble %command% -novid` eliminated the terrain-transition shadow noise on the Apple M4 Pro Honeykrisp Vulkan driver (`mesa-aurora 26.3.0_devel`) while keeping **Shadow Quality** enabled (with **Shadow Quality = Off** documented as fallback).
+  - Cleared Dota 2's pre-`nopreamble` Mesa shader cache (`~/.local/share/Steam/steamapps/shadercache/570/mesa_shader_cache_sf`) so cached shaders rebuild cleanly without `MESA_SHADER_CACHE_DISABLE=true`.
+
+### Verification
+- `journalctl --user` confirmed `[S_API] SteamAPI_Init(): Loaded '/home/jairo/.local/share/Steam/linux64/steamclient.so' OK.` with zero crashes.
+- Dota 2 Hero Demo ran cleanly with shadows enabled (`cl_globallight_shadow_mode "1"`) and zero ground rendering noise under `AGX_MESA_DEBUG=nopreamble`.
+
 ## [2.60.0] - 2026-12-08
 ### Added
 - **Apple MTP `libinput` Palm Quirk for EdgePad (`profiles/macbook/setup.sh`, `/etc/libinput/local-overrides.quirks`)** *(Device-Specific Setting)*:

@@ -38,6 +38,7 @@ Hardware-specific workarounds live inside each profile directory under `profiles
 
 | ID / File | Title | Category | Target Hardware | Severity |
 |-----------|-------|----------|-----------------|----------|
+| [`01-macbook-arm64-steam-fex-and-dota2.md`](../../../../../../profiles/macbook/gotchas/01-macbook-arm64-steam-fex-and-dota2.md) | ARM64 Steam (`omarchy-steam-fex`) Missing `sdk64`/`sdk32` & Dota 2 Honeykrisp Shadow Artifacts | Hardware / System / Display | MacBook Pro M4 Pro (`macbook`) | Warning |
 | [`01-xps-13-display-and-input.md`](01-xps-13-display-and-input.md) | Dell XPS 13 (DX13260) Display Scaling & Touchpad Configuration | Display / Input | Dell XPS 13 (`xps`) | Info |
 | [`02-rclone-onedrive-business-drive-selection.md`](02-rclone-onedrive-business-drive-selection.md) | Rclone OneDrive Business/Education Missing Files (Drive Selection Gotcha) | System / Network | Dell XPS 13 (`xps`) | Warning |
 | [`03-nanokvm-usb-serial-access.md`](03-nanokvm-usb-serial-access.md) | Device-Scoped NanoKVM Access, Native SSH, and Pre-Boot Display Limits | Input / System | NanoKVM-USB attached to XPS (`xps`) | Warning |

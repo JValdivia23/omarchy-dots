@@ -40,6 +40,16 @@ if [ ! -e "$HOME/.config/hypr/omacast.lua" ] && [ -f "$DOTFILES_DIR/profiles/mac
     ln -sfn "$DOTFILES_DIR/profiles/macbook/.config/hypr/omacast.lua" "$HOME/.config/hypr/omacast.lua"
 fi
 
+# Ensure ARM64 Steam (omarchy-steam-fex) exposes x86-64/x86 steamclient.so for FEX Linux games
+if [ -d "$HOME/.steam" ]; then
+    if [ -d "$HOME/.local/share/Steam/linux64" ] && [ ! -e "$HOME/.steam/sdk64" ]; then
+        ln -sfn "$HOME/.local/share/Steam/linux64" "$HOME/.steam/sdk64"
+    fi
+    if [ -d "$HOME/.local/share/Steam/linux32" ] && [ ! -e "$HOME/.steam/sdk32" ]; then
+        ln -sfn "$HOME/.local/share/Steam/linux32" "$HOME/.steam/sdk32"
+    fi
+fi
+
 # Mirror Apple MTP libinput palm-detection quirks onto edgepad's virtual touchpad
 LIBINPUT_QUIRKS="/etc/libinput/local-overrides.quirks"
 if [ ! -f "$LIBINPUT_QUIRKS" ] || ! grep -q "edgepad virtual touchpad" "$LIBINPUT_QUIRKS" 2>/dev/null; then

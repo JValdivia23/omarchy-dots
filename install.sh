@@ -990,11 +990,13 @@ if [ "$DO_SETUP" = true ]; then
 
     # 4. Configure udev rules & kernel modules for edgepad (touchpad edge gestures)
     EDGEPAD_UDEV_RULE="/etc/udev/rules.d/70-edgepad.rules"
-    if [ ! -f "$EDGEPAD_UDEV_RULE" ]; then
-        echo "--> Configuring udev uaccess rule & uinput for edgepad..."
+    if [ ! -f "$EDGEPAD_UDEV_RULE" ] || ! grep -q "ID_INPUT_TOUCHPAD_INTEGRATION" "$EDGEPAD_UDEV_RULE" 2>/dev/null; then
+        echo "--> Configuring udev uaccess & internal-touchpad rules + uinput for edgepad..."
         EDGEPAD_RULE_CONTENT='# Grant the active local seat user access through systemd-logind uaccess ACLs.
 SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_TOUCHPAD}=="1", TAG+="uaccess"
-SUBSYSTEM=="misc", KERNEL=="uinput", TAG+="uaccess", OPTIONS+="static_node=uinput"'
+SUBSYSTEM=="misc", KERNEL=="uinput", TAG+="uaccess", OPTIONS+="static_node=uinput"
+# Mark edgepad virtual proxy touchpad as internal so libinput enables DWT and edge palm rejection.
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="edgepad virtual touchpad", ENV{ID_INPUT_TOUCHPAD_INTEGRATION}="internal", ENV{ID_INTEGRATION}="internal"'
         EDGEPAD_CMD="printf '%s\n' '$EDGEPAD_RULE_CONTENT' > '$EDGEPAD_UDEV_RULE' && modprobe uinput && echo 'uinput' > /etc/modules-load.d/uinput.conf && udevadm control --reload && udevadm trigger --subsystem-match=input --action=change && udevadm trigger --subsystem-match=misc --action=change"
         if [ "$DRY_RUN" = true ]; then
             echo "    [dry-run] Would install $EDGEPAD_UDEV_RULE, load uinput, and reload udev"

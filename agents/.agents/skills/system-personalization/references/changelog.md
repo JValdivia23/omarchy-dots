@@ -2,6 +2,32 @@
 
 A dated log of all package changes, configurations, script modifications, and hardware upgrades.
 
+## [2.60.0] - 2026-12-08
+### Added
+- **Apple MTP `libinput` Palm Quirk for EdgePad (`profiles/macbook/setup.sh`, `/etc/libinput/local-overrides.quirks`)** *(Device-Specific Setting)*:
+  - Deployed `/etc/libinput/local-overrides.quirks` mirroring Apple MTP touch-size and palm thresholds (`ModelAppleTouchpad=1`, `AttrTouchSizeRange=150:130`, `AttrPalmSizeThreshold=1600`) onto `edgepad virtual touchpad`.
+- **Universal Gotcha Documentation (`19-edgepad-palm-rejection-and-internal-integration.md`)** *(General User Setting)*:
+  - Documented why `edgepad virtual touchpad` (`BUS_USB`) loses `libinput` DWT, edge palm zones, and contact-size palm detection without internal udev tagging, MT axis forwarding, and hardware-quirk mirroring.
+
+### Changed
+- **Patched `edgepad` to Forward MT Touch Size & Pressure Telemetry (`~/Projects/edgepad` -> `core/.local/bin/edgepad`)** *(General User Setting)*:
+  - Extended `VirtualTouchpadSpec` / `PhysicalTouchpadAbsInfo` and core event routing (`Event::MtAxis`) to mirror and forward `ABS_MT_TOUCH_MAJOR`, `ABS_MT_TOUCH_MINOR`, `ABS_MT_WIDTH_MAJOR`, `ABS_MT_WIDTH_MINOR`, `ABS_MT_ORIENTATION`, and `ABS_MT_PRESSURE` for passthrough contacts while still dropping them for claimed edge contacts.
+  - Added integration test `virtual_touchpad_spec_and_router_forward_palm_geometry_axes` in `tests/uinput_spec.rs`.
+- **Marked `edgepad virtual touchpad` Internal in Udev (`/etc/udev/rules.d/70-edgepad.rules`, `install.sh`)** *(General User Setting)*:
+  - Added `ATTRS{name}=="edgepad virtual touchpad", ENV{ID_INPUT_TOUCHPAD_INTEGRATION}="internal", ENV{ID_INTEGRATION}="internal"` so `libinput` pairs `edgepad virtual touchpad` with the internal keyboard for DWT and enables internal palm-edge zones.
+- **Removed Right-Edge Tap-to-Mute Gesture (`core/.config/edgepad/edgepad.toml`)** *(General User Setting)*:
+  - Removed the `zone = "right"`, `direction = "tap"` mute-toggle gesture to prevent accidental mutes when a resting palm briefly brushes the right edge of the trackpad while typing, while keeping the right-edge volume slider and left-edge brightness slider.
+- **Enabled Disable-While-Typing & Native macOS Press-to-Click on MacBook Pro (`profiles/macbook/.config/hypr/input.lua`)** *(Device-Specific Setting)*:
+  - Changed `input.touchpad.disable_while_typing` from `false` to `true`, and switched to native macOS press-to-click (`tap_to_click = false`, `tap_and_drag = false`, `clickfinger_behavior = true`, `middle_button_emulation = false`) so light palm brushes cannot trigger accidental tap clicks.
+
+### Verification
+- `cargo test` in `~/Projects/edgepad` passed all 159 unit tests and all integration tests (0 failed); rebuilt release binary and atomically installed to `core/.local/bin/edgepad`.
+- `hyprctl reload && hyprctl configerrors` returned clean (`ok`, zero errors); `hyprctl getoption input:touchpad:disable_while_typing` reported `bool: true` (`set: true`).
+- `udevadm info` on `/dev/input/event12` (`edgepad virtual touchpad`) confirmed `ID_INPUT_TOUCHPAD_INTEGRATION=internal` and `ID_INTEGRATION=internal`.
+- Evdev `EVIOCGABS` inspection on `/dev/input/event12` confirmed all mirrored axes (`ABS_MT_TOUCH_MAJOR/MINOR`, `ABS_MT_WIDTH_MAJOR/MINOR`, `ABS_MT_ORIENTATION`, `ABS_MT_PRESSURE`, `ABS_MT_TOOL_TYPE`).
+- Live `libinput` probe on `/dev/input/event12` confirmed `dwt_avail: 1`, `dwt_default: 1`, `size: 157.5x96.4mm`, and debug log `event12 - using size-based touch detection (150:130)`.
+- `edgepad doctor` reported `ok=15 warn=0 fail=0` (`result: ready`).
+
 ## [2.59.0] - 2026-12-08
 ### Added
 - **Apple MacBook Pro (16-inch, M4 Pro / `aarch64`) Profile (`profiles/macbook/`)** *(Device-Specific Setting)*:

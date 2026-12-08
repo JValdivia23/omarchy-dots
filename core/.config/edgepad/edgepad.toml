@@ -20,12 +20,6 @@ step = 0.04
 up = ["omarchy-audio-output-volume", "+2"]
 down = ["omarchy-audio-output-volume", "-2"]
 
-# Right edge tap: Toggle Mute
-[[gestures]]
-zone = "right"
-direction = "tap"
-action = ["omarchy-audio-output-volume", "mute-toggle"]
-
 # Left edge slider: Display Brightness (+/- 5% with native Omarchy OSD)
 [[sliders]]
 zone = "left"

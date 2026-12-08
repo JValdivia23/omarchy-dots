@@ -28,6 +28,7 @@ These gotchas represent core operating guardrails across all installations runni
 | [`16-verify-minimized-restore-before-focus.md`](16-verify-minimized-restore-before-focus.md) | Verify a Minimized Window Moved Before Focusing It | Wayland / Input | Universal (Omarchy) | Warning |
 | [`17-opencode-exe-theme-refresh.md`](17-opencode-exe-theme-refresh.md) | Safely Refresh OpenCode's Terminal-Derived Palette with npm/mise Executable Names | System | Universal (Omarchy / OpenCode V2) | Warning |
 | [`18-spotify-soloist-login-before-wifi.md`](18-spotify-soloist-login-before-wifi.md) | Spotify Soloist Can Attempt Login Before Wi-Fi Connects | System / Network | Linux with Soloist | Warning |
+| [`19-edgepad-palm-rejection-and-internal-integration.md`](19-edgepad-palm-rejection-and-internal-integration.md) | EdgePad Virtual Touchpad Palm Rejection & Internal Integration | Input / System | Universal (Laptops) | Warning |
 
 ---
 

@@ -8,16 +8,17 @@ hl.config({
       -- Natural (inverse) scrolling
       natural_scroll = true,
 
-      -- Tap to click and two-finger right-click
-      tap_to_click = true,
+      -- Native macOS press-to-click (1-finger press = left, 2-finger press = right, 3-finger press = middle)
+      tap_to_click = false,
+      tap_and_drag = false,
       clickfinger_behavior = true,
-      middle_button_emulation = true,
+      middle_button_emulation = false,
 
       -- Smooth touchpad scroll speed
       scroll_factor = 0.4,
 
-      -- Keep touchpad responsive while typing
-      disable_while_typing = false,
+      -- Enable palm rejection while typing (libinput DWT)
+      disable_while_typing = true,
 
       -- Disable 3-finger drag so 3-finger swipe gestures respond immediately
       drag_3fg = 0,

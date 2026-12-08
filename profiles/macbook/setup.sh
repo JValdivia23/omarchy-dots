@@ -40,4 +40,27 @@ if [ ! -e "$HOME/.config/hypr/omacast.lua" ] && [ -f "$DOTFILES_DIR/profiles/mac
     ln -sfn "$DOTFILES_DIR/profiles/macbook/.config/hypr/omacast.lua" "$HOME/.config/hypr/omacast.lua"
 fi
 
+# Mirror Apple MTP libinput palm-detection quirks onto edgepad's virtual touchpad
+LIBINPUT_QUIRKS="/etc/libinput/local-overrides.quirks"
+if [ ! -f "$LIBINPUT_QUIRKS" ] || ! grep -q "edgepad virtual touchpad" "$LIBINPUT_QUIRKS" 2>/dev/null; then
+    echo "--> Configuring Apple MTP libinput palm quirks for edgepad virtual touchpad..."
+    QUIRKS_BLOCK='[EdgePad Virtual Touchpad (Apple MTP)]
+MatchUdevType=touchpad
+MatchName=edgepad virtual touchpad
+ModelAppleTouchpad=1
+AttrTouchSizeRange=150:130
+AttrPalmSizeThreshold=1600'
+    if (( EUID == 0 )); then
+        mkdir -p /etc/libinput
+        printf '%s\n' "$QUIRKS_BLOCK" >> "$LIBINPUT_QUIRKS"
+    elif [ -t 0 ] || sudo -n true 2>/dev/null; then
+        sudo mkdir -p /etc/libinput
+        printf '%s\n' "$QUIRKS_BLOCK" | sudo tee -a "$LIBINPUT_QUIRKS" >/dev/null
+    elif command -v pkexec &>/dev/null; then
+        cmd=(bash -c "mkdir -p /etc/libinput && printf '%s\n' '$QUIRKS_BLOCK' >> '$LIBINPUT_QUIRKS'")
+        command -v omarchy-shell &>/dev/null && omarchy-shell -q omarchy.polkit expect "${cmd[*]}" "Configure Apple MTP palm-rejection quirks for edgepad" || true
+        pkexec "${cmd[@]}" || true
+    fi
+fi
+
 echo "==> MacBook profile setup complete."

@@ -1,0 +1,169 @@
+#!/usr/bin/env bash
+# Install or update Stream Tube (Avaneesh-Inamdar/Stream-Tube-Desktop) to ~/.local/
+# Supports verified prebuilt tarballs on x86_64 (and aarch64 if upstream publishes one)
+# with an automatic Cargo source build fallback on aarch64/ARM64.
+# Usage: streamtube-update [--force]
+set -euo pipefail
+
+REPO="Avaneesh-Inamdar/Stream-Tube-Desktop"
+ARCH="$(uname -m)"
+BIN_DIR="${HOME}/.local/bin"
+DATA_DIR="${XDG_DATA_HOME:-${HOME}/.local/share}"
+APPS_DIR="${DATA_DIR}/applications"
+ICONS_DIR="${DATA_DIR}/icons/hicolor/256x256/apps"
+SVG_ICONS_DIR="${DATA_DIR}/icons/hicolor/scalable/apps"
+STATE_DIR="${DATA_DIR}/StreamTube"
+VERSION_FILE="${STATE_DIR}/.installed-version"
+SRC_REPO_DIR="${STREAMTUBE_SRC_DIR:-${HOME}/Projects/Stream-Tube-Desktop}"
+
+FORCE=0
+if [[ "${1:-}" == "--force" || "${1:-}" == "-f" ]]; then
+    FORCE=1
+elif [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
+    echo "Usage: streamtube-update [--force]"
+    echo "Installs or updates Stream Tube (${REPO}) to ~/.local/."
+    echo "Uses SHA-256 verified release tarballs when available for ${ARCH}, or builds from source via cargo."
+    exit 0
+fi
+
+for cmd in curl jq install; do
+    if ! command -v "$cmd" >/dev/null 2>&1; then
+        echo "Error: missing required command '$cmd'" >&2
+        exit 1
+    fi
+done
+
+echo "Checking latest Stream Tube release..."
+REL_JSON="$(curl -fsSL "https://api.github.com/repos/${REPO}/releases/latest")"
+TAG="$(jq -r '.tag_name // empty' <<< "$REL_JSON")"
+if [[ -z "$TAG" ]]; then
+    echo "Error: could not determine latest release tag from GitHub." >&2
+    exit 1
+fi
+
+CURRENT="none"
+if [[ -x "${BIN_DIR}/streamtube" && -f "$VERSION_FILE" ]]; then
+    CURRENT="$(cat "$VERSION_FILE")"
+fi
+
+if [[ "$FORCE" -eq 0 && "$CURRENT" == "$TAG" && -x "${BIN_DIR}/streamtube" ]]; then
+    echo "Stream Tube is already up to date (${TAG}). Use --force to reinstall."
+    exit 0
+fi
+
+install_artifacts() {
+    local bin_src="$1"
+    local desktop_src="$2"
+    local png_src="$3"
+    local svg_src="${4:-}"
+
+    mkdir -p "$BIN_DIR" "$APPS_DIR" "$ICONS_DIR" "$STATE_DIR"
+
+    # Atomic replace avoids ETXTBSY if Stream Tube is currently running.
+    local stage_bin
+    stage_bin="$(mktemp "${BIN_DIR}/.streamtube.XXXXXX")"
+    install -m 755 "$bin_src" "$stage_bin"
+    mv -f "$stage_bin" "${BIN_DIR}/streamtube"
+
+    if [[ -n "$png_src" && -f "$png_src" ]]; then
+        install -m 644 "$png_src" "${ICONS_DIR}/streamtube.png"
+    fi
+
+    if [[ -n "$svg_src" && -f "$svg_src" ]]; then
+        mkdir -p "$SVG_ICONS_DIR"
+        install -m 644 "$svg_src" "${SVG_ICONS_DIR}/streamtube.svg"
+    fi
+
+    if [[ -n "$desktop_src" && -f "$desktop_src" ]]; then
+        sed "s|^Exec=.*|Exec=${BIN_DIR}/streamtube %u|" "$desktop_src" > "${APPS_DIR}/streamtube.desktop"
+    fi
+
+    printf '%s\n' "$TAG" > "$VERSION_FILE"
+
+    command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$APPS_DIR" 2>/dev/null || true
+    command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -f -t "${DATA_DIR}/icons/hicolor" 2>/dev/null || true
+    command -v xdg-mime >/dev/null 2>&1 && xdg-mime default streamtube.desktop x-scheme-handler/streamtube 2>/dev/null || true
+}
+
+case "$ARCH" in
+    x86_64)  ARCH_REGEX="linux-x86_64\\.tar\\.gz$" ;;
+    aarch64) ARCH_REGEX="linux-(aarch64|arm64)\\.tar\\.gz$" ;;
+    *)       ARCH_REGEX="linux-${ARCH}\\.tar\\.gz$" ;;
+esac
+
+TAR_NAME="$(jq -r --arg re "$ARCH_REGEX" '.assets[] | select(.name | test($re)) | .name' <<< "$REL_JSON" | head -n 1)"
+TAR_URL="$(jq -r --arg n "$TAR_NAME" '.assets[] | select(.name == $n) | .browser_download_url' <<< "$REL_JSON" | head -n 1)"
+SUM_URL="$(jq -r '.assets[] | select(.name == "SHA256SUMS.txt") | .browser_download_url' <<< "$REL_JSON" | head -n 1)"
+
+if [[ -n "$TAR_NAME" && -n "$TAR_URL" ]]; then
+    for cmd in tar sha256sum; do
+        if ! command -v "$cmd" >/dev/null 2>&1; then
+            echo "Error: missing required command '$cmd'" >&2
+            exit 1
+        fi
+    done
+
+    TMP_DIR="$(mktemp -d)"
+    trap 'rm -rf "$TMP_DIR"' EXIT
+
+    echo "Updating Stream Tube (${ARCH} tarball): ${CURRENT} -> ${TAG}"
+    curl -fL --progress-bar "$TAR_URL" -o "${TMP_DIR}/${TAR_NAME}"
+
+    if [[ -n "$SUM_URL" ]]; then
+        curl -fsSL "$SUM_URL" -o "${TMP_DIR}/SHA256SUMS.txt"
+        EXPECTED="$(awk -v f="$TAR_NAME" '$2 == f {print $1}' "${TMP_DIR}/SHA256SUMS.txt")"
+        if [[ -z "$EXPECTED" ]]; then
+            echo "Error: ${TAR_NAME} not listed in SHA256SUMS.txt" >&2
+            exit 1
+        fi
+        echo "Verifying SHA-256 checksum..."
+        (cd "$TMP_DIR" && printf '%s  %s\n' "$EXPECTED" "$TAR_NAME" | sha256sum -c -)
+    else
+        echo "Warning: SHA256SUMS.txt not found in release ${TAG}; skipping checksum verification." >&2
+    fi
+
+    tar -xzf "${TMP_DIR}/${TAR_NAME}" -C "$TMP_DIR"
+    SRC_DIR="$(find "$TMP_DIR" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+    if [[ -z "$SRC_DIR" || ! -f "${SRC_DIR}/streamtube" ]]; then
+        echo "Error: unexpected archive layout (missing streamtube binary)." >&2
+        exit 1
+    fi
+
+    install_artifacts "${SRC_DIR}/streamtube" "${SRC_DIR}/streamtube.desktop" "${SRC_DIR}/streamtube.png"
+else
+    for cmd in git cargo; do
+        if ! command -v "$cmd" >/dev/null 2>&1; then
+            echo "Error: no prebuilt ${ARCH} release found for ${TAG} and '${cmd}' is not installed." >&2
+            exit 1
+        fi
+    done
+
+    echo "No prebuilt ${ARCH} asset in release ${TAG}; building from source (${CURRENT} -> ${TAG})..."
+    if [[ ! -d "${SRC_REPO_DIR}/.git" ]]; then
+        mkdir -p "$(dirname "$SRC_REPO_DIR")"
+        git clone --branch "$TAG" --depth 1 "https://github.com/${REPO}.git" "$SRC_REPO_DIR"
+    else
+        git -C "$SRC_REPO_DIR" fetch --depth 1 --force origin "refs/tags/${TAG}:refs/tags/${TAG}"
+        git -C "$SRC_REPO_DIR" checkout --detach "$TAG"
+    fi
+
+    (cd "$SRC_REPO_DIR" && cargo build --release --locked)
+
+    BUILT_BIN="${SRC_REPO_DIR}/target/release/streamtube"
+    if [[ ! -f "$BUILT_BIN" ]]; then
+        echo "Error: cargo build completed without producing ${BUILT_BIN}." >&2
+        exit 1
+    fi
+    command -v strip >/dev/null 2>&1 && strip "$BUILT_BIN" 2>/dev/null || true
+
+    install_artifacts \
+        "$BUILT_BIN" \
+        "${SRC_REPO_DIR}/packaging/linux/streamtube.desktop" \
+        "${SRC_REPO_DIR}/assets/logo.png" \
+        "${SRC_REPO_DIR}/assets/logo.svg"
+fi
+
+echo "Stream Tube ${TAG} installed to ${BIN_DIR}/streamtube."
+if pgrep -x streamtube >/dev/null 2>&1; then
+    echo "Note: Stream Tube is currently running — close and reopen it to use ${TAG}."
+fi

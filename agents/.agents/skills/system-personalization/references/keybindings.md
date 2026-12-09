@@ -94,7 +94,7 @@ Configured in `~/.config/hypr/bindings-common.lua` to provide smooth, familiar t
 | `SUPER` + `SHIFT` + `ALT` + `B` | Browser (Private) | Zen Browser in private browsing mode |
 | `SUPER` + `SHIFT` + `F` | File Manager | Flea GUI (`flea --gui`, configured via `flea --default` in `bindings.lua`) |
 | `SUPER` + `ALT` + `SHIFT` + `F` | File Manager (cwd) | Flea GUI opened in the active terminal's working directory (`flea --gui "$(omarchy-cmd-terminal-cwd)"`) |
-| `SUPER` + `SHIFT` + `Y` | YouTube | YouTube Web App via Brave Origin (`brave-origin`) |
+| `SUPER` + `SHIFT` + `Y` | Stream Tube | Native Rust + `libmpv` YouTube client (`~/.local/bin/streamtube`, focus/launch) |
 | `SUPER` + `SHIFT` + `O` | Obsidian | Obsidian markdown notes |
 | `SUPER` + `SHIFT` + `N` | Editor | Text editor (Neovim / GUI editor) |
 | `SUPER` + `SHIFT` + `A` | ChatGPT | AI assistant webapp |

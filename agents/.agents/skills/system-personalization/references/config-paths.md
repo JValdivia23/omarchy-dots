@@ -28,7 +28,7 @@ Omarchy Quattro loads system defaults from `/usr/share/omarchy/default/hypr/`, f
 | File | Purpose | Customization & Edit Rules |
 |------|---------|----------------------------|
 | `hyprland.lua` | Compositor entrypoint | Sources Omarchy defaults, sets cursor/repeat/window rules, then loads `bindings-common` and optional profile/local modules. |
-| `bindings-common.lua` | Universal personal keybindings | Backed by `~/dotfiles/core/.config/hypr/bindings-common.lua`. Holds macOS navigation, `CTRL+Arrows` focus/swap, `SUPER+R` resize submap, `SUPER+M` minimize, `SUPER+SHIFT+Y` YouTube, and Copilot context menu. |
+| `bindings-common.lua` | Universal personal keybindings | Backed by `~/dotfiles/core/.config/hypr/bindings-common.lua`. Holds macOS navigation, `CTRL+Arrows` focus/swap, `SUPER+R` resize submap, `SUPER+M` minimize, `SUPER+SHIFT+Y` Stream Tube, and Copilot context menu. |
 | `bindings-profile.lua` | Profile-specific keybindings | Optional hardware-specific bindings loaded via `pcall` (e.g. Surface detach/rotate). |
 | `bindings.lua` | Local machine keybinding overrides | Local real file (not stowed) for tool-managed blocks like `flea --default`/`flea --picker` and local dictation bindings. |
 | `omacast.lua` | Launcher override (`xps` profile) | Backed by `~/dotfiles/profiles/xps/.config/hypr/omacast.lua`. Rebinds `SUPER + Space` to `omacast:toggle`. |
@@ -79,7 +79,7 @@ The universal `~/.config/omarchy/hooks/theme-set.d/20-opencode-system-refresh` h
 |------|---------|------------|
 | `~/.config/fish/config.fish` | Interactive Fish shell configuration | Add functions, environment exports, and aliases. Keep fish-compatible syntax. |
 | `~/.local/bin/` | User executable binaries & helper scripts | Must have `chmod +x`. Precedence given over system paths in user session. |
-| `~/.local/share/applications/` | User desktop entry files & Webapps | Custom `.desktop` launchers for PWAs (e.g. YouTube, AllAnime) and custom icons. |
+| `~/.local/share/applications/` | User desktop entry files & Webapps | Custom `.desktop` launchers (e.g. `streamtube.desktop`, `AllAnime.desktop`) and custom icons. |
 
 ---
 

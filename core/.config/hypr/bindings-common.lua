@@ -102,12 +102,12 @@ o.rebind("SUPER + M", "Minimize window to bar", minimize_cmd)
 hl.unbind("SUPER + SHIFT + code:201")
 o.bind("SUPER + SHIFT + code:201", "Context menu", hl.dsp.send_shortcut({ mods = "", key = "Menu", window = "activewindow" }))
 
--- Launch or focus YouTube via Brave Origin
--- Previously bound to: omarchy-launch-webapp (Chromium)
-hl.unbind("SUPER + SHIFT + Y")
-o.bind("SUPER + SHIFT + Y", "YouTube", {
-  focus = "YouTube",
-  launch = "brave-origin --new-window --ozone-platform=wayland --app=https://youtube.com --name=YouTube --class=YouTube"
+-- Launch or focus Stream Tube (native Rust + libmpv YouTube client)
+-- Previously bound to: YouTube webapp (Brave Origin / Chromium)
+local streamtube_cmd = home and (home .. "/.local/bin/streamtube") or "streamtube"
+o.rebind("SUPER + SHIFT + Y", "Stream Tube", {
+  focus = "^streamtube$",
+  launch = streamtube_cmd
 })
 
 -- Interactive Window Resize Mode (Keyboard & Touchscreen / Mouse)

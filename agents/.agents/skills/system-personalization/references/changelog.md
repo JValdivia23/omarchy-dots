@@ -2,6 +2,22 @@
 
 A dated log of all package changes, configurations, script modifications, and hardware upgrades.
 
+## [2.62.0] - 2026-12-08
+### Added
+- **Cross-Architecture `streamtube-update` Script (`core/.local/bin/streamtube-update`)** *(General User Setting)*:
+  - Ported `streamtube-update` (`Avaneesh-Inamdar/Stream-Tube-Desktop`) into `core/.local/bin/` (symlinked to `~/.local/bin/streamtube-update`) and extended it with automatic `aarch64` source-build support: uses SHA-256 verified GitHub release tarballs when available (`x86_64`, or `aarch64` if published upstream) and automatically clones/checks out the latest tag in `~/Projects/Stream-Tube-Desktop` and builds `cargo build --release --locked` on `aarch64`.
+  - Atomically installs `~/.local/bin/streamtube`, `streamtube.desktop`, `256x256` PNG and scalable SVG icons, `x-scheme-handler/streamtube` MIME default, and tracks the installed tag in `~/.local/share/StreamTube/.installed-version`.
+
+### Changed
+- **Replaced YouTube Web App with Stream Tube Across Universal Config (`core/`)** *(General User Setting)*:
+  - Updated `SUPER + SHIFT + Y` in `core/.config/hypr/bindings-common.lua` via `o.rebind` to focus/launch `~/.local/bin/streamtube` (`focus = "^streamtube$"`).
+  - Replaced `"YouTube"` with `"streamtube"` in `dock.pinned` inside `core/.config/omarchy/shell.json`.
+  - Removed `core/.local/share/applications/YouTube.desktop`, `core/.local/share/applications/icons/YouTube.png`, and their symlinks in `~/.local/share/applications/`, and updated `references/keybindings.md` and `references/config-paths.md`.
+
+### Verification
+- Built and installed Stream Tube `v1.0.6` natively for `aarch64` via `streamtube-update`; verified `file` (`ARM aarch64`), zero missing `ldd` shared libs, and `libmpv.so.2 (AArch64)` in `ldconfig -p`.
+- `hyprctl reload && hyprctl configerrors` returned `ok` (zero errors); `omarchy menu keybindings --print` confirmed `SUPER SHIFT + Y → Stream Tube`.
+
 ## [2.61.0] - 2026-12-08
 ### Added
 - **MacBook Profile Gotcha (`profiles/macbook/gotchas/01-macbook-arm64-steam-fex-and-dota2.md`)** *(Device-Specific Setting)*:

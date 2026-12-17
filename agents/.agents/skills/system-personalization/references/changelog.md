@@ -2,6 +2,16 @@
 
 A dated log of all package changes, configurations, script modifications, and hardware upgrades.
 
+## [2.65.0] - 2026-12-17
+### Added
+- **Windows 11 / Omarchy graphical boot picker** *(Device-specific: Gigabyte Z890 desktop, operated via NanoKVM)*: Installed rEFInd in `/boot/EFI/refind/` on the Crucial BX500. Its `refind.conf` and `icons/` show two choices, defaulting to Windows on the Samsung 990 PRO after 10 seconds. Omarchy uses its existing Limine loader and snapshot menu.
+
+### Changed
+- Put rEFInd first in the desktop's UEFI boot order after testing both loaders. Saved the previous order under `~/.local/state/refind-antes-*/efibootmgr.txt` on the PC. Documented the `showtools` workaround in `profiles/desktop/gotchas/01-z890-refind-dual-boot.md`.
+
+### Verification
+- Checked `efibootmgr`, `omarchy-boot-backend` and `findmnt -no source,fstype /` on the PC. Manual selection reached the Omarchy desktop. The next normal boot showed only the two logos and reached the Windows lock screen without input.
+
 ## [2.62.0] - 2026-12-08
 ### Added
 - **Cross-Architecture `streamtube-update` Script (`core/.local/bin/streamtube-update`)** *(General User Setting)*:

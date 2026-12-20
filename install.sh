@@ -415,7 +415,7 @@ sanitize_directory_symlinks() {
 
     while IFS= read -r -d '' src_d; do
         local rel_d="${src_d#$pkg_dir/}"
-        if [[ "$rel_d" =~ ^(webapps|\.stow)($|/) ]] || [[ "$rel_d" =~ ^(packages\.txt|services\.txt|setup\.sh|pre-install\.sh|gotchas)($|/) ]] || [[ "$rel_d" =~ ^\.config/omarchy/plugins($|/) ]] || [[ "$rel_d" =~ __pycache__|\.seed$ ]]; then
+        if [[ "$rel_d" =~ ^(webapps|\.stow|\.core-exclude)($|/) ]] || [[ "$rel_d" =~ ^(packages\.txt|services\.txt|setup\.sh|pre-install\.sh|gotchas)($|/) ]] || [[ "$rel_d" =~ ^\.config/omarchy/plugins($|/) ]] || [[ "$rel_d" =~ __pycache__|\.seed$ ]]; then
             continue
         fi
 
@@ -445,7 +445,7 @@ scan_and_backup_package_conflicts() {
     while IFS= read -r -d '' src_item; do
         local rel_item="${src_item#$pkg_dir/}"
         # Exclude ignored metadata files, pycache, non-dotfile trees, and omarchy plugins (synced as real files)
-        if [[ "$rel_item" =~ ^(packages\.txt|services\.txt|setup\.sh|pre-install\.sh|webapps|gotchas)($|/) ]] || [[ "$rel_item" =~ ^\.stow ]] || [[ "$rel_item" =~ ^\.config/omarchy/plugins($|/) ]] || [[ "$rel_item" =~ __pycache__|\.pyc$|\.seed$ ]]; then
+        if [[ "$rel_item" =~ ^(packages\.txt|services\.txt|setup\.sh|pre-install\.sh|webapps|gotchas)($|/) ]] || [[ "$rel_item" =~ ^(\.stow|\.core-exclude) ]] || [[ "$rel_item" =~ ^\.config/omarchy/plugins($|/) ]] || [[ "$rel_item" =~ __pycache__|\.pyc$|\.seed$ ]]; then
             continue
         fi
 
@@ -706,18 +706,36 @@ if [ "$DO_STOW" = true ]; then
         "--ignore=^gotchas"
         "--ignore=^\.config/omarchy/plugins"
         "--ignore=^\.stow-local-ignore$"
+        "--ignore=^\.core-exclude$"
         "--ignore=__pycache__"
         "--ignore=\.pyc$"
         "--ignore=\.seed$"
     )
 
+    # Collect per-profile core exclusions (relative paths listed in profiles/<p>/.core-exclude)
+    CORE_EXCLUDES=()
+    CORE_STOW_IGNORE_FLAGS=("${STOW_IGNORE_FLAGS[@]}")
+    for p in "${STOWABLE_PROFILES[@]}"; do
+        exclude_file="$DOTFILES_DIR/profiles/$p/.core-exclude"
+        if [ -f "$exclude_file" ]; then
+            while IFS= read -r line || [ -n "$line" ]; do
+                line="${line%%#*}"
+                line="$(echo "$line" | xargs)"
+                [ -z "$line" ] && continue
+                CORE_EXCLUDES+=("$line")
+                escaped_re="$(printf '%s' "$line" | sed -e 's/[][(){}.^$*+?|\\]/\\&/g')"
+                CORE_STOW_IGNORE_FLAGS+=("--ignore=${escaped_re}$")
+            done < "$exclude_file"
+        fi
+    done
+
     if [ "$HAS_STOW" = true ]; then
         # Stow Core Package
         echo "--> Stowing 'core' package..."
         if [ "$DRY_RUN" = true ]; then
-            echo "    [dry-run] stow -v -R --no-folding -d \"$DOTFILES_DIR\" -t \"$HOME\" ${STOW_IGNORE_FLAGS[*]} core"
+            echo "    [dry-run] stow -v -R --no-folding -d \"$DOTFILES_DIR\" -t \"$HOME\" ${CORE_STOW_IGNORE_FLAGS[*]} core"
         else
-            stow -v -R --no-folding -d "$DOTFILES_DIR" -t "$HOME" "${STOW_IGNORE_FLAGS[@]}" core
+            stow -v -R --no-folding -d "$DOTFILES_DIR" -t "$HOME" "${CORE_STOW_IGNORE_FLAGS[@]}" core
         fi
 
         # Stow Active Profile Packages
@@ -745,8 +763,18 @@ if [ "$DO_STOW" = true ]; then
             local root_dir="$2"
             while IFS= read -r -d '' src_f; do
                 local rel="${src_f#$root_dir/}"
-                if [[ "$rel" =~ ^(packages\.txt|services\.txt|setup\.sh|pre-install\.sh|webapps|gotchas)($|/) ]] || [[ "$rel" =~ ^\.stow ]] || [[ "$rel" =~ ^\.config/omarchy/plugins($|/) ]] || [[ "$rel" =~ __pycache__|\.pyc$|\.seed$ ]]; then
+                if [[ "$rel" =~ ^(packages\.txt|services\.txt|setup\.sh|pre-install\.sh|webapps|gotchas)($|/) ]] || [[ "$rel" =~ ^(\.stow|\.core-exclude) ]] || [[ "$rel" =~ ^\.config/omarchy/plugins($|/) ]] || [[ "$rel" =~ __pycache__|\.pyc$|\.seed$ ]]; then
                     continue
+                fi
+                if [ "$root_dir" = "$DOTFILES_DIR/core" ] && [ ${#CORE_EXCLUDES[@]} -gt 0 ]; then
+                    local skip_excl=false
+                    for excl in "${CORE_EXCLUDES[@]}"; do
+                        if [ "$rel" = "$excl" ]; then
+                            skip_excl=true
+                            break
+                        fi
+                    done
+                    [ "$skip_excl" = true ] && continue
                 fi
                 local dest="$HOME/$rel"
                 if [ "$DRY_RUN" = true ]; then
@@ -766,6 +794,25 @@ if [ "$DO_STOW" = true ]; then
             link_dir_files "$DOTFILES_DIR/profiles/$p" "$DOTFILES_DIR/profiles/$p"
         done
         link_dir_files "$DOTFILES_DIR/agents" "$DOTFILES_DIR/agents"
+    fi
+
+    # Ensure any profile-excluded core symlinks are unlinked from $HOME
+    if [ ${#CORE_EXCLUDES[@]} -gt 0 ]; then
+        for excl in "${CORE_EXCLUDES[@]}"; do
+            target_link="$HOME/$excl"
+            if [ -L "$target_link" ]; then
+                link_real="$(realpath -q "$target_link" 2>/dev/null || true)"
+                core_real="$(realpath -q "$DOTFILES_DIR/core/$excl" 2>/dev/null || true)"
+                if [ -n "$core_real" ] && [ "$link_real" = "$core_real" ]; then
+                    if [ "$DRY_RUN" = true ]; then
+                        echo "    [dry-run] rm -f \"$target_link\" (excluded by active profile)"
+                    else
+                        echo "--> Removing profile-excluded core symlink: $target_link"
+                        rm -f "$target_link"
+                    fi
+                fi
+            fi
+        done
     fi
 
     # Sync Omarchy shell plugins as real files (omarchy-plugin-validate rejects symlinks)

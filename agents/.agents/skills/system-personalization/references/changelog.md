@@ -2,6 +2,21 @@
 
 A dated log of all package changes, configurations, script modifications, and hardware upgrades.
 
+## [2.50.0] - 2026-12-20
+### Added
+- **Per-Profile Core Stow Exclusions (`install.sh`, `profiles/surface-go3/.core-exclude`)** *(Device-Specific Setting + General Installer Support)*:
+  - Added `.core-exclude` support in `install.sh` (ignored by Stow via `^\.core-exclude$`) so active profiles can exclude specific `core/` relative paths from being stowed (both GNU Stow `--ignore` and native symlink fallback) and unlink any already-stowed matching symlinks from `$HOME`.
+  - Added `profiles/surface-go3/.core-exclude` (and ignored it in `profiles/surface-go3/.stow-local-ignore`) to exclude `.local/share/applications/{XH,PH,Hanime}.desktop`, `.local/share/applications/icons/{XH,Phub,Hanime}.png`, and `.local/bin/xh-launch` on `surface-go3` while leaving `core/` intact for other machines.
+
+### Removed
+- **Adult Web Apps & Container Data on `surface-go3`** *(Device-Specific Setting)*:
+  - Unlinked `~/.local/share/applications/{XH,PH,Hanime}.desktop`, `~/.local/share/applications/icons/{XH,Phub,Hanime}.png`, and `~/.local/bin/xh-launch` on `surface-go3` and refreshed the local desktop database (`update-desktop-database`).
+  - Deleted the shared Brave container profile `~/.config/brave-webapps/containers/diagnostics`.
+  - Removed stale `app:XH.desktop`, `app:PH.desktop`, and `app:Hanime.desktop` entries from `~/.config/denia-home/layout.json`.
+
+### Verification
+- Ran `bash -n ~/dotfiles/install.sh` and `~/dotfiles/install.sh --only-stow` on `surface-go3`: confirmed none of the excluded symlinks are recreated, `~/.config/brave-webapps/containers/diagnostics` is absent, `~/.config/denia-home/layout.json` is clean, and `dotfiles/core/` remains untouched for other machines.
+
 ## [2.49.0] - 2026-12-20
 ### Added
 - **Tablet PIN Unlock & Passwordless Boot Helper (`surface-go3`)** *(Device-Specific Setting)*:

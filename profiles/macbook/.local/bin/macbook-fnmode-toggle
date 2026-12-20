@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Toggle MacBook top row between F1-F12 (fnmode=2) and Media Keys (fnmode=3).
+# Persists the chosen base mode in ~/.local/state/macbook-fnmode-base so
+# focus-aware overrides (e.g. Dota 2) restore the user's preferred mode.
+set -euo pipefail
+
+FNMODE_PATH="/sys/module/hid_apple/parameters/fnmode"
+STATE_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/macbook-fnmode-base"
+
+if [[ ! -e "$FNMODE_PATH" ]]; then
+    echo "hid_apple fnmode not available on this machine" >&2
+    exit 1
+fi
+
+if [[ ! -w "$FNMODE_PATH" ]]; then
+    echo "No write access to $FNMODE_PATH (missing /etc/tmpfiles.d/90-hid-apple-fnmode.conf)" >&2
+    exit 1
+fi
+
+current="$(tr -d '[:space:]' < "$FNMODE_PATH" 2>/dev/null || echo 3)"
+base="$current"
+if [[ -r "$STATE_FILE" ]]; then
+    saved="$(tr -d '[:space:]' < "$STATE_FILE" 2>/dev/null || true)"
+    if [[ "$saved" == "2" || "$saved" == "3" ]]; then
+        base="$saved"
+    fi
+fi
+
+case "${1:-toggle}" in
+    fn|fkeys|2)
+        next="2"
+        ;;
+    media|mediakeys|3)
+        next="3"
+        ;;
+    toggle)
+        if [[ "$base" == "2" ]]; then
+            next="3"
+        else
+            next="2"
+        fi
+        ;;
+    status)
+        if [[ "$current" == "2" ]]; then
+            echo "Top row: F-Keys (F1-F12)"
+        else
+            echo "Top row: Media Keys"
+        fi
+        exit 0
+        ;;
+    *)
+        echo "Usage: macbook-fnmode-toggle [toggle|fn|media|status]" >&2
+        exit 2
+        ;;
+esac
+
+mkdir -p "$(dirname "$STATE_FILE")"
+printf '%s\n' "$next" > "$STATE_FILE"
+printf '%s\n' "$next" > "$FNMODE_PATH"
+
+if [[ "$next" == "2" ]]; then
+    echo "Top row: F-Keys (F1-F12)"
+else
+    echo "Top row: Media Keys"
+fi

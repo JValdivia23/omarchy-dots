@@ -4,3 +4,6 @@
 
 hl.monitor({ output = "eDP-1", mode = "3456x2234@120", position = "0x0", scale = 2 })
 hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" })
+
+-- MacBook Pro notch-safe game layout (maximized below 32px notch) and dynamic 60Hz <-> 120Hz refresh on eDP-1
+pcall(require, "hypr.games-notch")

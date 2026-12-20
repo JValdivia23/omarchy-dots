@@ -1,0 +1,530 @@
+#!/usr/bin/env bash
+# Launch a gaming session on Hyprland:
+#   - Discord (web app) + Steam -> Workspace 4
+#   - Optional (--dota): Dota 2 -> Workspace 5
+#
+# Designed to be invoked from Omacast Script Commands (closes stdio on all
+# detached child processes so Omacast exits immediately with a HUD toast).
+set -euo pipefail
+
+WS_GAMING=4
+WS_DOTA=5
+WITH_DOTA=false
+WATCH_MODE=false
+DRY_RUN=false
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --dota)
+            WITH_DOTA=true
+            shift
+            ;;
+        --watch)
+            WATCH_MODE=true
+            shift
+            ;;
+        --dry-run)
+            DRY_RUN=true
+            shift
+            ;;
+        -h|--help)
+            echo "Usage: gaming-session-launch [--dota] [--dry-run]"
+            exit 0
+            ;;
+        *)
+            echo "Unknown option: $1" >&2
+            exit 2
+            ;;
+    esac
+done
+
+RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp}"
+WATCHER_PID_FILE="${RUNTIME_DIR}/gaming-session-watcher.pid"
+
+get_clients_json() {
+    hyprctl clients -j 2>/dev/null || echo '[]'
+}
+
+# Print "<address>\t<workspace_id>" for matching Discord web app windows
+list_discord_windows() {
+    jq -r '
+        .[]
+        | select(
+            ((.class // "") | ascii_downcase | test("^(chrome|chromium|brave|msedge|vivaldi)-discord\\.com"))
+            or ((.initialClass // "") | ascii_downcase | test("^(chrome|chromium|brave|msedge|vivaldi)-discord\\.com"))
+        )
+        | "\(.address)\t\(.workspace.id // -1)"
+    '
+}
+
+# Print "<address>\t<workspace_id>" for Steam client/helper windows
+list_steam_windows() {
+    jq -r '
+        .[]
+        | select((.class // "") == "steam" or (.initialClass // "") == "steam")
+        | "\(.address)\t\(.workspace.id // -1)"
+    '
+}
+
+# Print "<address>\t<workspace_id>" for Dota 2 windows (native Linux/FEX or Proton)
+list_dota_windows() {
+    local clients_json="$1"
+    local line addr ws cls title pid
+    while IFS=$'\t' read -r addr ws cls title pid; do
+        [[ -z "$addr" ]] && continue
+        local cls_lc="${cls,,}"
+        if [[ "$cls_lc" == "dota2" || "$cls_lc" == "steam_app_570" ]]; then
+            printf '%s\t%s\n' "$addr" "$ws"
+            continue
+        fi
+        if [[ "$cls_lc" != "steam" && "$title" == "Dota 2" ]]; then
+            printf '%s\t%s\n' "$addr" "$ws"
+            continue
+        fi
+        # Fallback: check /proc/<pid>/environ for SteamGameId=570 (same heuristic as Omarchy's steam.lua)
+        if [[ "$cls_lc" != "steam" && -n "$pid" && "$pid" =~ ^[0-9]+$ && -r "/proc/$pid/environ" ]]; then
+            if tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null | grep -qx 'SteamGameId=570'; then
+                printf '%s\t%s\n' "$addr" "$ws"
+            fi
+        fi
+    done < <(jq -r '.[] | "\(.address)\t\(.workspace.id // -1)\t\(.class // "")\t\(.title // "")\t\(.pid // 0)"' <<< "$clients_json")
+}
+
+dispatch_hypr() {
+    local expr="$1"
+    if [[ "$DRY_RUN" == true ]]; then
+        echo "[dry-run] hyprctl dispatch ${expr}"
+        return 0
+    fi
+    local reply
+    reply="$(hyprctl dispatch "$expr" 2>&1 || true)"
+    if [[ "$reply" != "ok" ]]; then
+        printf 'gaming-session-launch: hyprctl dispatch failed (%s): %s\n' "$expr" "$reply" >&2
+        return 1
+    fi
+}
+
+move_window_silent() {
+    local ws="$1"
+    local addr="$2"
+    dispatch_hypr "hl.dsp.window.move({ workspace = \"${ws}\", follow = false, window = \"address:${addr}\" })" || true
+}
+
+move_window_and_focus() {
+    local ws="$1"
+    local addr="$2"
+    dispatch_hypr "hl.dsp.window.move({ workspace = \"${ws}\", follow = true, window = \"address:${addr}\" })" || true
+}
+
+focus_workspace() {
+    local ws="$1"
+    dispatch_hypr "hl.dsp.focus({ workspace = \"${ws}\" })" || true
+}
+
+focus_window() {
+    local addr="$1"
+    dispatch_hypr "hl.dsp.focus({ window = \"address:${addr}\" })" || true
+}
+
+tile_window() {
+    local addr="$1"
+    dispatch_hypr "hl.dsp.window.float({ action = \"off\", window = \"address:${addr}\" })" || true
+}
+
+get_ws4_monitor_logical_size() {
+    local mon_name
+    mon_name="$(hyprctl workspaces -j 2>/dev/null | jq -r --argjson ws "$WS_GAMING" 'first(.[] | select(.id == $ws) | .monitor) // empty')"
+    hyprctl monitors -j 2>/dev/null | jq -r --arg mon "$mon_name" '
+        (first(.[] | select($mon != "" and .name == $mon)) // first(.[] | select(.focused)) // first(.[]) // {width: 1728, height: 1117, scale: 1})
+        | "\((.width / (.scale // 1)) | floor)\t\((.height / (.scale // 1)) | floor)"
+    '
+}
+
+# Check if WS 4 already matches the desired layout:
+#   Left 50% full-height: Discord (tiled)
+#   Top-right:            Steam main window (tiled)
+#   Bottom-right:         Steam chat(s) on left, Friends List on right (all tiled)
+ws4_layout_matches() {
+    local clients_json="$1"
+    local mon_w mon_h
+    read -r mon_w mon_h < <(get_ws4_monitor_logical_size)
+    mon_w="${mon_w:-1728}"
+    mon_h="${mon_h:-1117}"
+
+    jq -e --argjson ws "$WS_GAMING" --argjson mw "$mon_w" --argjson mh "$mon_h" '
+        def is_discord:
+            ((.class // "") | ascii_downcase | test("^(chrome|chromium|brave|msedge|vivaldi)-discord\\.com"))
+            or ((.initialClass // "") | ascii_downcase | test("^(chrome|chromium|brave|msedge|vivaldi)-discord\\.com"));
+        def is_steam:
+            ((.class // "") == "steam" or (.initialClass // "") == "steam");
+        def is_steam_main:
+            is_steam and ((.title // "") == "Steam");
+        def is_steam_popup:
+            is_steam and ((.title // "") | test("^(Special Offers|Steam Settings|Sign in to Steam|Updating Steam|Steam Guard|Steam - News|notificationtoasts_.*|)$"));
+        def is_steam_secondary:
+            is_steam and (is_steam_main | not) and (is_steam_popup | not);
+
+        [ .[] | select(.workspace.id == $ws) ] as $w
+        | [ $w[] | select(is_discord) ] as $discords
+        | [ $w[] | select(is_steam_main) ] as $mains
+        | [ $w[] | select(is_steam_secondary) ] as $secs
+        | [ $secs[] | select((.title // "") == "Friends List") ] as $friends
+        | [ $secs[] | select((.title // "") != "Friends List") ] as $chats
+        | (
+            (($discords | length) == 0 or (
+                ($discords | all(.floating == false and .at[0] < ($mw * 0.25) and .size[1] >= ($mh * 0.75)))
+                and (if (($mains | length) + ($secs | length)) > 0 then ($discords | all(.size[0] < ($mw * 0.65))) else true end)
+            ))
+            and (($mains | length) == 0 or (
+                $mains | all(.floating == false and .at[0] >= ($mw * 0.45) and .at[1] < ($mh * 0.25))
+            ))
+            and (($secs | length) == 0 or (
+                $secs | all(.floating == false and .at[0] >= ($mw * 0.45) and (if ($mains | length) > 0 then .at[1] >= ($mh * 0.40) else true end))
+            ))
+            and (
+                if (($chats | length) > 0 and ($friends | length) > 0) then
+                    ($friends | map(.at[0]) | min) > ($chats | map(.at[0]) | max)
+                else
+                    true
+                end
+            )
+        )
+    ' <<< "$clients_json" >/dev/null 2>&1
+}
+
+# Enforce the exact WS 4 dwindle tree:
+#   1. Discord (left 50%, full height)
+#   2. Steam main (top-right, or full right if no secondary windows)
+#   3. Steam chat(s) (bottom-right, left side)
+#   4. Friends List (bottom-right, right side)
+arrange_ws4() {
+    local clients
+    clients="$(get_clients_json)"
+
+    local discord_addrs=() steam_main_addrs=() steam_chat_addrs=() steam_friends_addrs=()
+    while IFS= read -r a; do [[ -n "$a" ]] && discord_addrs+=("$a"); done < <(
+        jq -r --argjson ws "$WS_GAMING" '
+            .[] | select(.workspace.id == $ws and (
+                ((.class // "") | ascii_downcase | test("^(chrome|chromium|brave|msedge|vivaldi)-discord\\.com"))
+                or ((.initialClass // "") | ascii_downcase | test("^(chrome|chromium|brave|msedge|vivaldi)-discord\\.com"))
+            )) | .address
+        ' <<< "$clients"
+    )
+    while IFS= read -r a; do [[ -n "$a" ]] && steam_main_addrs+=("$a"); done < <(
+        jq -r --argjson ws "$WS_GAMING" '
+            .[] | select(.workspace.id == $ws and ((.class // "") == "steam" or (.initialClass // "") == "steam") and (.title // "") == "Steam") | .address
+        ' <<< "$clients"
+    )
+    while IFS= read -r a; do [[ -n "$a" ]] && steam_chat_addrs+=("$a"); done < <(
+        jq -r --argjson ws "$WS_GAMING" '
+            .[] | select(
+                .workspace.id == $ws
+                and ((.class // "") == "steam" or (.initialClass // "") == "steam")
+                and (.title // "") != "Steam"
+                and (.title // "") != "Friends List"
+                and ((.title // "") | test("^(Special Offers|Steam Settings|Sign in to Steam|Updating Steam|Steam Guard|Steam - News|notificationtoasts_.*|)$") | not)
+            ) | .address
+        ' <<< "$clients"
+    )
+    while IFS= read -r a; do [[ -n "$a" ]] && steam_friends_addrs+=("$a"); done < <(
+        jq -r --argjson ws "$WS_GAMING" '
+            .[] | select(.workspace.id == $ws and ((.class // "") == "steam" or (.initialClass // "") == "steam") and (.title // "") == "Friends List") | .address
+        ' <<< "$clients"
+    )
+
+    local ordered=("${discord_addrs[@]}" "${steam_main_addrs[@]}" "${steam_chat_addrs[@]}" "${steam_friends_addrs[@]}")
+    (( ${#ordered[@]} == 0 )) && return 0
+
+    if ws4_layout_matches "$clients"; then
+        return 0
+    fi
+
+    if [[ "$DRY_RUN" == true ]]; then
+        echo "[dry-run] arrange_ws4: discord=(${discord_addrs[*]:-}) steam=(${steam_main_addrs[*]:-}) chats=(${steam_chat_addrs[*]:-}) friends=(${steam_friends_addrs[*]:-})"
+        return 0
+    fi
+
+    local prev_ws
+    prev_ws="$(hyprctl activeworkspace -j 2>/dev/null | jq -r '.id // empty')"
+
+    # Park managed windows on a hidden staging workspace so WS 4 starts clean
+    local addr
+    for addr in "${ordered[@]}"; do
+        move_window_silent "special:gaming-arrange" "$addr"
+    done
+
+    focus_workspace "$WS_GAMING"
+
+    # 1. Insert Discord on left (full workspace initially)
+    local last_left=""
+    for addr in "${discord_addrs[@]}"; do
+        move_window_silent "$WS_GAMING" "$addr"
+        tile_window "$addr"
+        focus_window "$addr"
+        last_left="$addr"
+    done
+
+    # 2. Insert Steam main splitting right half
+    local last_right=""
+    for addr in "${steam_main_addrs[@]}"; do
+        [[ -n "$last_left" ]] && focus_window "$last_left"
+        move_window_silent "$WS_GAMING" "$addr"
+        tile_window "$addr"
+        focus_window "$addr"
+        last_right="$addr"
+    done
+
+    # 3. Insert secondary Steam windows (chats first, then Friends List) splitting bottom-right
+    local secondary=("${steam_chat_addrs[@]}" "${steam_friends_addrs[@]}")
+    local first_sec=""
+    for addr in "${secondary[@]}"; do
+        if [[ -z "$first_sec" ]]; then
+            # Split below Steam main (or beside Discord if Steam main isn't open yet)
+            if [[ -n "$last_right" ]]; then
+                focus_window "$last_right"
+            elif [[ -n "$last_left" ]]; then
+                focus_window "$last_left"
+            fi
+        else
+            # Split side-by-side inside the bottom-right pane (chats left, Friends List right)
+            focus_window "$first_sec"
+        fi
+        move_window_silent "$WS_GAMING" "$addr"
+        tile_window "$addr"
+        focus_window "$addr"
+        if [[ -z "$first_sec" ]]; then
+            first_sec="$addr"
+        fi
+    done
+
+    # Restore previous workspace if we weren't already on WS 4 (e.g. Dota 2 already focused on WS 5)
+    if [[ -n "$prev_ws" && "$prev_ws" != "$WS_GAMING" ]]; then
+        focus_workspace "$prev_ws"
+    fi
+}
+
+spawn_detached() {
+    if [[ "$DRY_RUN" == true ]]; then
+        echo "[dry-run] spawn: $*"
+        return 0
+    fi
+    if command -v omarchy-launch-app >/dev/null 2>&1; then
+        setsid omarchy-launch-app -- "$@" </dev/null >/dev/null 2>&1 &
+    else
+        setsid "$@" </dev/null >/dev/null 2>&1 &
+    fi
+}
+
+run_watcher() {
+    printf '%s\n' "$$" > "$WATCHER_PID_FILE"
+    trap 'rm -f "$WATCHER_PID_FILE"' EXIT
+
+    local max_seconds=35
+    if [[ "$WITH_DOTA" == true ]]; then
+        max_seconds=150
+    fi
+
+    local start_ts now_ts
+    start_ts=$(date +%s)
+    local seen_discord=0
+    local seen_steam=0
+    local seen_dota=0
+    local settle_deadline=0
+    declare -A handled=()
+
+    while true; do
+        now_ts=$(date +%s)
+        if (( now_ts - start_ts >= max_seconds )); then
+            break
+        fi
+        if (( settle_deadline > 0 && now_ts >= settle_deadline )); then
+            break
+        fi
+
+        local clients
+        clients="$(get_clients_json)"
+        local ws4_changed=0
+
+        while IFS=$'\t' read -r addr ws; do
+            [[ -z "$addr" ]] && continue
+            seen_discord=1
+            if [[ -z "${handled[$addr]:-}" ]]; then
+                handled["$addr"]=1
+                ws4_changed=1
+                if [[ "$ws" != "$WS_GAMING" ]]; then
+                    move_window_silent "$WS_GAMING" "$addr"
+                fi
+            fi
+        done < <(list_discord_windows <<< "$clients")
+
+        while IFS=$'\t' read -r addr ws; do
+            [[ -z "$addr" ]] && continue
+            seen_steam=1
+            if [[ -z "${handled[$addr]:-}" ]]; then
+                handled["$addr"]=1
+                ws4_changed=1
+                if [[ "$ws" != "$WS_GAMING" ]]; then
+                    move_window_silent "$WS_GAMING" "$addr"
+                fi
+            fi
+        done < <(list_steam_windows <<< "$clients")
+
+        if (( ws4_changed == 1 && seen_dota == 0 )); then
+            arrange_ws4
+        fi
+
+        if [[ "$WITH_DOTA" == true ]]; then
+            while IFS=$'\t' read -r addr ws; do
+                [[ -z "$addr" ]] && continue
+                seen_dota=1
+                if [[ -z "${handled[$addr]:-}" ]]; then
+                    handled["$addr"]=1
+                    if [[ "$ws" != "$WS_DOTA" ]]; then
+                        move_window_and_focus "$WS_DOTA" "$addr"
+                    else
+                        focus_workspace "$WS_DOTA"
+                    fi
+                fi
+            done < <(list_dota_windows "$clients")
+        fi
+
+        if [[ "$WITH_DOTA" == true ]]; then
+            if (( seen_dota == 1 && settle_deadline == 0 )); then
+                if (( seen_discord == 1 && seen_steam == 1 )); then
+                    settle_deadline=$(( now_ts + 2 ))
+                else
+                    settle_deadline=$(( now_ts + 6 ))
+                fi
+            fi
+        else
+            if (( seen_discord == 1 && seen_steam == 1 && settle_deadline == 0 )); then
+                # Brief grace window so Steam secondary windows (Friends List, etc.) settle on WS 4
+                settle_deadline=$(( now_ts + 4 ))
+            fi
+        fi
+
+        sleep 0.4
+    done
+}
+
+if [[ "$WATCH_MODE" == true ]]; then
+    run_watcher
+    exit 0
+fi
+
+# Stop any prior watcher from an earlier trigger
+if [[ -f "$WATCHER_PID_FILE" ]]; then
+    old_pid="$(cat "$WATCHER_PID_FILE" 2>/dev/null || true)"
+    if [[ -n "$old_pid" && "$old_pid" =~ ^[0-9]+$ ]] && kill -0 "$old_pid" 2>/dev/null; then
+        if [[ "$DRY_RUN" == true ]]; then
+            echo "[dry-run] kill prior watcher PID $old_pid"
+        else
+            kill "$old_pid" 2>/dev/null || true
+        fi
+    fi
+fi
+
+clients="$(get_clients_json)"
+
+# 1. Discord (web app) -> WS 4
+discord_found=0
+while IFS=$'\t' read -r addr ws; do
+    [[ -z "$addr" ]] && continue
+    discord_found=1
+    if [[ "$ws" != "$WS_GAMING" ]]; then
+        move_window_silent "$WS_GAMING" "$addr"
+    fi
+done < <(list_discord_windows <<< "$clients")
+
+if (( discord_found == 0 )); then
+    if [[ "$DRY_RUN" == true ]]; then
+        echo "[dry-run] setsid omarchy-launch-webapp https://discord.com/channels/@me"
+    else
+        setsid omarchy-launch-webapp https://discord.com/channels/@me </dev/null >/dev/null 2>&1 &
+    fi
+fi
+
+# 2. Steam -> WS 4 (and Dota 2 -> WS 5 when --dota is passed)
+steam_windows_found=0
+while IFS=$'\t' read -r addr ws; do
+    [[ -z "$addr" ]] && continue
+    steam_windows_found=1
+    if [[ "$ws" != "$WS_GAMING" ]]; then
+        move_window_silent "$WS_GAMING" "$addr"
+    fi
+done < <(list_steam_windows <<< "$clients")
+
+dota_found=0
+if [[ "$WITH_DOTA" == true ]]; then
+    while IFS=$'\t' read -r addr ws; do
+        [[ -z "$addr" ]] && continue
+        dota_found=1
+        if [[ "$ws" != "$WS_DOTA" ]]; then
+            move_window_silent "$WS_DOTA" "$addr"
+        fi
+    done < <(list_dota_windows "$clients")
+fi
+
+steam_running=0
+if (( steam_windows_found == 1 )) || pgrep -x steam >/dev/null 2>&1; then
+    steam_running=1
+fi
+
+if [[ "$WITH_DOTA" == true ]]; then
+    if (( steam_running == 0 )); then
+        # Cold-start Steam and launch Dota 2 in a single omarchy-launch-steam invocation
+        spawn_detached omarchy-launch-steam steam://rungameid/570
+    else
+        if (( steam_windows_found == 0 )); then
+            # Steam is running in tray; surface its main window on WS 4
+            spawn_detached omarchy-launch-steam steam://open/main
+        fi
+        if (( dota_found == 0 )); then
+            spawn_detached omarchy-launch-steam steam://rungameid/570
+        fi
+    fi
+else
+    if (( steam_running == 0 )); then
+        spawn_detached omarchy-launch-steam
+    elif (( steam_windows_found == 0 )); then
+        spawn_detached omarchy-launch-steam steam://open/main
+    fi
+fi
+
+# 3. Switch focus and enforce the desired WS 4 layout:
+#    - Gaming Setup: focus WS 4 and arrange Discord (left) + Steam (top-right) + Chat/Friends (bottom-right)
+#    - Dota 2 Setup: arrange WS 4, then focus WS 5 immediately if Dota 2 is already open (else WS 4 until Dota 2 appears)
+if [[ "$WITH_DOTA" == true && "$dota_found" -eq 1 ]]; then
+    arrange_ws4
+    focus_workspace "$WS_DOTA"
+else
+    focus_workspace "$WS_GAMING"
+    arrange_ws4
+fi
+
+# 4. Start detached watcher if any requested window has not appeared yet (or Steam is still starting)
+needs_watch=false
+if (( discord_found == 0 || steam_windows_found == 0 )); then
+    needs_watch=true
+fi
+if [[ "$WITH_DOTA" == true && "$dota_found" -eq 0 ]]; then
+    needs_watch=true
+fi
+
+if [[ "$needs_watch" == true ]]; then
+    watch_args=(--watch)
+    if [[ "$WITH_DOTA" == true ]]; then
+        watch_args+=(--dota)
+    fi
+    if [[ "$DRY_RUN" == true ]]; then
+        echo "[dry-run] setsid $0 ${watch_args[*]}"
+    else
+        setsid "$0" "${watch_args[@]}" </dev/null >/dev/null 2>&1 &
+    fi
+fi
+
+if [[ "$WITH_DOTA" == true ]]; then
+    echo "Discord & Steam on WS ${WS_GAMING} · Dota 2 on WS ${WS_DOTA}"
+else
+    echo "Discord & Steam on WS ${WS_GAMING}"
+fi

@@ -2,6 +2,41 @@
 
 A dated log of all package changes, configurations, script modifications, and hardware upgrades.
 
+## [2.71.0] - 2026-12-19
+### Added
+- **Focus-Aware Dota 2 Keyboard Mode & Omacast `Toggle F-Keys` (`profiles/macbook/`)** *(Device-specific: MacBook Pro M4 Pro)*:
+  - Installed `/etc/tmpfiles.d/90-hid-apple-fnmode.conf` (`z /sys/module/hid_apple/parameters/fnmode 0664 root wheel -`) and wired it into `profiles/macbook/setup.sh` so `wheel` can toggle `hid_apple` `fnmode` live without sudo prompts across reboots.
+  - Extended `profiles/macbook/.config/hypr/games-notch.lua` with `window.active` / `window.destroy` / `config.reloaded` hooks for Dota 2 (`dota2` / `steam_app_570`): while Dota 2 has focus, sets `hid_apple` `fnmode=2` (top row sends `F1–F12`, `Fn+top row` sends media keys) and appends XKB `altwin:swap_lalt_lwin` to `input.kb_options` (Left Command acts as Left Alt, Left Option acts as Super without stuck modifiers); immediately restores the user's base `fnmode` and normal `input.kb_options` when switching away or exiting Dota 2.
+  - Added `profiles/macbook/.local/bin/macbook-fnmode-toggle` and Omacast Script Command `profiles/macbook/.config/omacast/script-commands/toggle-fkeys.sh` (**Toggle F-Keys**, `⌨️`), persisting the user's preferred desktop base mode in `~/.local/state/macbook-fnmode-base` so manual toggles and Dota 2 focus overrides coexist cleanly.
+
+### Verification
+- Confirmed `/sys/module/hid_apple/parameters/fnmode` permissions (`0664 root wheel`) via `systemd-tmpfiles --create`.
+- Reloaded Hyprland (`hyprctl reload`, zero `hyprctl configerrors`) and verified live focus switching: Dota 2 focus automatically applies `fnmode=2` + `omarchy:shift_caps_compose,altwin:swap_lalt_lwin`, and switching away restores `omarchy:shift_caps_compose` and `fnmode=3`.
+- Verified `macbook-fnmode-toggle` syntax/live toggles (`3 -> 2 -> 3`) and confirmed Omacast's `ScriptCommandSource` scanner and `ScriptCommands.js` parser discover `Toggle F-Keys` alongside `Gaming Setup` and `Dota 2 Setup`.
+
+## [2.70.0] - 2026-12-19
+### Added
+- **MacBook Pro Notch-Safe Gaming & Dynamic 60Hz↔120Hz Refresh (`profiles/macbook/.config/hypr/games-notch.lua`)** *(Device-specific: MacBook Pro M4 Pro `eDP-1`)*:
+  - Added `profiles/macbook/.config/hypr/games-notch.lua` (stowed to `~/.config/hypr/games-notch.lua` and loaded via `pcall(require, "hypr.games-notch")` from `profiles/macbook/.config/hypr/monitors.lua`).
+  - Automatically converts true-fullscreen (`fullscreen = 2`) game windows (`tag = "game"` / `steam-game`) on `eDP-1` to `maximized` (`fullscreen = 1`) with an `f[1]` zero-gap/zero-border workspace rule, keeping the entire game (`1728x1085`) cleanly below the `32px` logical (`64px` physical) camera notch while preserving normal true fullscreen on external monitors.
+  - Strips compositor overhead on games (`no_blur = true`, `no_shadow = true`, `border_size = 0`, `rounding = 0`) and sets `idle_inhibit = "focus"` so the screen never dims or locks while playing in maximized mode.
+  - Dynamically boosts `eDP-1` from its battery-saving saved refresh rate (`60 Hz` in `~/.local/state/omarchy/monitors/settings`) to `120 Hz` whenever a game is open on `eDP-1`, and restores the saved `60 Hz` setting via `o.monitor_settings.apply(false, "eDP-1")` once the last game closes or moves off `eDP-1`.
+
+### Verification
+- Stowed `profiles/macbook` cleanly (`--no-folding`), reloaded Hyprland (`hyprctl reload`), and confirmed zero errors from `hyprctl configerrors`.
+- Confirmed `hyprctl workspacerules` registered `f[1]` (`gapsIn: 0`, `gapsOut: 0`, `border: false`) and verified `eDP-1` stays at `60.00000 Hz` when no games are running.
+
+## [2.69.0] - 2026-12-19
+### Fixed
+- **Quick Spotify Legacy `librespot` Fallback & Omarchy `plugins[]` Settings Lookup (`JValdivia23/Quick-Spotify` `9f5bd60`)** *(General User Setting)*:
+  - Stopped `omarchy-spotify.service` (legacy `librespot`, which fails with `error audio key 0 1` and kills Soloist via systemd `Conflicts=`) and restarted `quick-spotify-soloist.service`.
+  - Fixed `quickshell.spotify` (`manifest.json`, `Service.qml`, `Panel.qml`, `standalone/shell.qml`, `tests/integration/AppSmoke.qml`) to default `builtInReceiver` to `"Off"`, read `plugins[]` settings from `~/.config/omarchy/shell.json` via `FileView` when Omarchy's `PluginShellApi` hides `shellConfig`, route `startEngine()` and the Devices popup controls to Soloist instead of legacy `librespot`, and wake Soloist cleanly in `dispatchPendingPlayback`.
+  - Documented the Omarchy `PluginShellApi` `plugins[]` gotcha in `references/gotchas/21-omarchy-plugin-shell-config-fallback.md` and indexed it in `references/gotchas/INDEX.md`.
+
+### Verification
+- Passed `omarchy plugin validate`, `standalone/validate-manifest.sh`, `qmllint`, `qmltestrunner` (191/191), Python tests (25/25), `tests/test-scripts.sh`, and `scripts/test-quickshell.sh` (5/5 integration suites).
+- Confirmed `omarchy-shell` hot-reloaded `quickshell.spotify` with zero QML errors, `quick-spotify-soloist.service` is `active`, and `omarchy-spotify.service` is `inactive`.
+
 ## [2.68.0] - 2026-12-19
 ### Added
 - **Floating Window Rule for Quick Spotify (`core/.config/hypr/hyprland.lua`)** *(General User Setting)*:
@@ -20,14 +55,15 @@ A dated log of all package changes, configurations, script modifications, and ha
 ### Added
 - **Omacast Gaming & Dota 2 Workspace Launcher Scripts (`profiles/macbook/`)** *(Device-specific: MacBook Pro M4 Pro)*:
   - Added shared Hyprland session launcher `profiles/macbook/.local/bin/gaming-session-launch` (stowed to `~/.local/bin/gaming-session-launch`), supporting default mode (`Discord` web app via `omarchy-launch-webapp https://discord.com/channels/@me` + `Steam` -> WS 4, focus WS 4) and `--dota` mode (`Discord` + `Steam` -> WS 4, `Dota 2` via `omarchy-launch-steam steam://rungameid/570` -> WS 5, focusing WS 4 while loading and switching to WS 5 once Dota 2 appears).
-  - Uses script-only placement (no permanent Hyprland window rules): moves already-open windows immediately and spawns a detached, self-terminating `hyprctl` watcher with closed stdio (`setsid ... </dev/null >/dev/null 2>&1 &`) so Omacast exits immediately with a HUD toast and places newly opened Discord web app (`chrome-discord.com*`), Steam (`steam`), and Dota 2 (`dota2`/`steam_app_570`/`SteamGameId=570`) windows reliably across `omarchy-launch-webapp`, `userpages 4k`, and Steam/FEX child processes.
+  - Uses script-only placement (no permanent Hyprland window rules) via Hyprland 0.57+ Lua dispatcher calls (`hl.dsp.window.move` / `hl.dsp.focus`, since legacy `movetoworkspacesilent`/`workspace` syntax is rejected in Lua config mode): moves already-open windows immediately and spawns a detached, self-terminating `hyprctl` watcher with closed stdio (`setsid ... </dev/null >/dev/null 2>&1 &`) so Omacast exits immediately with a HUD toast and places newly opened Discord web app (`chrome-discord.com*`), Steam (`steam`), and Dota 2 (`dota2`/`steam_app_570`/`SteamGameId=570`) windows reliably across `omarchy-launch-webapp`, `userpages 4k`, and Steam/FEX child processes.
+  - Added idempotent `arrange_ws4` layout enforcement in `gaming-session-launch`: checks WS 4 window geometry proportionally against the host monitor and, whenever windows arrive out of order or floating, reconstructs the exact `dwindle` grid (Discord full-height left 50%, Steam main top-right, Steam chat(s) bottom-mid-right, Friends List bottom-far-right, all tiled via `hl.dsp.window.float({ action = "off" })`, while leaving transient Steam popups such as `Special Offers` untouched).
   - Added two Raycast-compatible Omacast Script Commands under `profiles/macbook/.config/omacast/script-commands/` (stowed to `~/.config/omacast/script-commands/`):
     - `gaming-setup.sh` (**Gaming Setup**, `🎮`): launches/places Discord and Steam on WS 4.
     - `dota2-setup.sh` (**Dota 2 Setup**, `⚔️`): launches/places Discord and Steam on WS 4 and Dota 2 on WS 5.
 
 ### Verification
 - Stowed `profiles/macbook` cleanly (`--no-folding`) into `~/.local/bin/` and `~/.config/omacast/script-commands/` (`0700`).
-- Validated Bash syntax (`bash -n`) and dry-ran both modes against live Hyprland clients: matched all 4 `steam` windows, queued `omarchy-launch-webapp https://discord.com/channels/@me` + detached watcher, and ignored unrelated `zen`, `foot`, and `com.discord.libdiscord` windows.
+- Validated Bash syntax (`bash -n`), dry-ran both modes, and live-tested `gaming-session-launch` after scrambling WS 4 (moving Discord to WS 3 and floating Friends List): `arrange_ws4` recovered the exact pixel-for-pixel layout on WS 4 (`Discord [12,44] 845x1061`, `Steam [871,44] 845x524`, `JhOnMeR [871,582] 413x523`, `Friends List [1298,582] 418x523`) and behaved as a no-op when WS 4 already matched.
 - Verified Omacast's `ScriptCommandSource.qml` scan script and `ScriptCommands.js` parser detect both `Gaming Setup` and `Dota 2 Setup` cleanly, and confirmed all `omacast doctor` checks report `ok`.
 
 ## [2.66.0] - 2026-12-19

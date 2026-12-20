@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# Launch the official Discord Phoenix client installed in ~/.local/opt/discord-phoenix
+# Runs native aarch64 builds directly, or x64 builds via Aurora userpages (4K) + FEX-Emu.
+set -euo pipefail
+
+INSTALL_DIR="${DISCORD_PHOENIX_DIR:-${HOME}/.local/opt/discord-phoenix}"
+PACKAGING_JSON="${INSTALL_DIR}/discord-packaging.json"
+ARCH_FILE="${INSTALL_DIR}/.arch"
+
+resolve_binary() {
+    for candidate in \
+        "${INSTALL_DIR}/bin/discord-phoenix" \
+        "${INSTALL_DIR}/bin/Discord" \
+        "${INSTALL_DIR}/bin/DiscordPhoenix" \
+        "${INSTALL_DIR}/bin/DiscordDevelopment" \
+        "${INSTALL_DIR}/bin/DiscordCanary" \
+        "${INSTALL_DIR}/bin/DiscordPTB"; do
+        if [[ -x "$candidate" ]]; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+    done
+
+    if [[ -f "$PACKAGING_JSON" ]] && command -v jq >/dev/null 2>&1; then
+        local rel
+        rel="$(jq -r '.runtime_executable // empty' "$PACKAGING_JSON" 2>/dev/null || true)"
+        if [[ -n "$rel" && -x "${INSTALL_DIR}/${rel}" ]]; then
+            printf '%s\n' "${INSTALL_DIR}/${rel}"
+            return 0
+        fi
+    fi
+
+    return 1
+}
+
+find_userpages() {
+    if command -v userpages >/dev/null 2>&1; then
+        command -v userpages
+    elif [[ -x /usr/libexec/aurora/userpages ]]; then
+        printf '%s\n' /usr/libexec/aurora/userpages
+    else
+        return 1
+    fi
+}
+
+if ! BIN_PATH="$(resolve_binary)"; then
+    echo "Discord Phoenix is not installed in ${INSTALL_DIR}." >&2
+    echo "Run 'discord-phoenix-update' to install it." >&2
+    exit 1
+fi
+
+INSTALLED_ARCH=""
+if [[ -f "$ARCH_FILE" ]]; then
+    INSTALLED_ARCH="$(tr -d '[:space:]' < "$ARCH_FILE")"
+fi
+
+if [[ -z "$INSTALLED_ARCH" ]] && command -v file >/dev/null 2>&1; then
+    if file -b "$BIN_PATH" | grep -q 'x86-64'; then
+        INSTALLED_ARCH="x64"
+    elif file -b "$BIN_PATH" | grep -q 'aarch64'; then
+        INSTALLED_ARCH="arm64"
+    fi
+fi
+
+if [[ "$(uname -m)" == "aarch64" && "$INSTALLED_ARCH" == "x64" ]]; then
+    if ! command -v FEX >/dev/null 2>&1; then
+        echo "Error: installed Discord Phoenix is x64 but 'FEX' (fex-emu) was not found." >&2
+        exit 1
+    fi
+
+    if [[ "$(getconf PAGESIZE 2>/dev/null || true)" == "4096" ]]; then
+        exec FEX "$BIN_PATH" "$@"
+    fi
+
+    if USERPAGES_BIN="$(find_userpages)"; then
+        exec "$USERPAGES_BIN" 4k FEX "$BIN_PATH" "$@"
+    fi
+
+    echo "Error: 4 KiB user pages (userpages 4k) are unavailable; boot linux-aurora with user4k=on." >&2
+    exit 1
+fi
+
+exec "$BIN_PATH" "$@"

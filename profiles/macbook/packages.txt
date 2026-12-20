@@ -1,3 +1,4 @@
 # Apple MacBook Pro (Apple Silicon / aarch64) Profile Packages
 brightnessctl
+brotli
 rclone

@@ -2,6 +2,33 @@
 
 A dated log of all package changes, configurations, script modifications, and hardware upgrades.
 
+## [2.67.0] - 2026-12-19
+### Added
+- **Omacast Gaming & Dota 2 Workspace Launcher Scripts (`profiles/macbook/`)** *(Device-specific: MacBook Pro M4 Pro)*:
+  - Added shared Hyprland session launcher `profiles/macbook/.local/bin/gaming-session-launch` (stowed to `~/.local/bin/gaming-session-launch`), supporting default mode (`Discord` web app via `omarchy-launch-webapp https://discord.com/channels/@me` + `Steam` -> WS 4, focus WS 4) and `--dota` mode (`Discord` + `Steam` -> WS 4, `Dota 2` via `omarchy-launch-steam steam://rungameid/570` -> WS 5, focusing WS 4 while loading and switching to WS 5 once Dota 2 appears).
+  - Uses script-only placement (no permanent Hyprland window rules): moves already-open windows immediately and spawns a detached, self-terminating `hyprctl` watcher with closed stdio (`setsid ... </dev/null >/dev/null 2>&1 &`) so Omacast exits immediately with a HUD toast and places newly opened Discord web app (`chrome-discord.com*`), Steam (`steam`), and Dota 2 (`dota2`/`steam_app_570`/`SteamGameId=570`) windows reliably across `omarchy-launch-webapp`, `userpages 4k`, and Steam/FEX child processes.
+  - Added two Raycast-compatible Omacast Script Commands under `profiles/macbook/.config/omacast/script-commands/` (stowed to `~/.config/omacast/script-commands/`):
+    - `gaming-setup.sh` (**Gaming Setup**, `🎮`): launches/places Discord and Steam on WS 4.
+    - `dota2-setup.sh` (**Dota 2 Setup**, `⚔️`): launches/places Discord and Steam on WS 4 and Dota 2 on WS 5.
+
+### Verification
+- Stowed `profiles/macbook` cleanly (`--no-folding`) into `~/.local/bin/` and `~/.config/omacast/script-commands/` (`0700`).
+- Validated Bash syntax (`bash -n`) and dry-ran both modes against live Hyprland clients: matched all 4 `steam` windows, queued `omarchy-launch-webapp https://discord.com/channels/@me` + detached watcher, and ignored unrelated `zen`, `foot`, and `com.discord.libdiscord` windows.
+- Verified Omacast's `ScriptCommandSource.qml` scan script and `ScriptCommands.js` parser detect both `Gaming Setup` and `Dota 2 Setup` cleanly, and confirmed all `omacast doctor` checks report `ok`.
+
+## [2.66.0] - 2026-12-19
+### Added
+- **Official Discord Phoenix Client (`profiles/macbook/`)** *(Device-specific: MacBook Pro M4 Pro / `aarch64`)*:
+  - Added `profiles/macbook/.local/bin/discord-phoenix-update` (SHA-256 verified installer/updater into `~/.local/opt/discord-phoenix` that prefers official `linux/arm64` `stable` once published, and falls back to official `linux/x64` `stable` `2.0.101989` to avoid the expired `2026-12-02` `arm64` `development` build).
+  - Added `profiles/macbook/.local/bin/discord-phoenix` (architecture-aware launcher running native `arm64` binaries directly, or `x64` binaries via Aurora `userpages 4k FEX`) and `profiles/macbook/.local/share/applications/com.discord.libdiscord.desktop` (preserving Omarchy's existing `Discord.desktop` web app).
+  - Added `brotli` to `profiles/macbook/packages.txt` and wired automatic installation into `profiles/macbook/setup.sh`.
+  - Documented ARM64 Discord Phoenix manifest availability, dev-build expiry, and `userpages 4k FEX` execution in `profiles/macbook/gotchas/02-macbook-arm64-discord-phoenix-channel.md` and indexed it in `references/gotchas/INDEX.md`.
+
+### Verification
+- Verified `userpages 4k FEXBash` enters 4 KiB page mode (`x86_64`, `4096`) with FEX RootFS audio/Wayland/Vulkan libraries present.
+- Verified `sha256sum` match on official `x64/stable` `2.0.101989` (`2026-12-18` build), stowed `macbook` profile cleanly (`--no-folding`), synced hicolor icons, and validated `com.discord.libdiscord.desktop` with `desktop-file-validate`.
+- Confirmed `discord-phoenix` starts the `x86_64-unknown-linux-gnu` binary under FEX (`process_arch=x86_64 native_arch=aarch64`).
+
 ## [2.65.0] - 2026-12-17
 ### Added
 - **Windows 11 / Omarchy graphical boot picker** *(Device-specific: Gigabyte Z890 desktop, operated via NanoKVM)*: Installed rEFInd in `/boot/EFI/refind/` on the Crucial BX500. Its `refind.conf` and `icons/` show two choices, defaulting to Windows on the Samsung 990 PRO after 10 seconds. Omarchy uses its existing Limine loader and snapshot menu.
@@ -11,6 +38,30 @@ A dated log of all package changes, configurations, script modifications, and ha
 
 ### Verification
 - Checked `efibootmgr`, `omarchy-boot-backend` and `findmnt -no source,fstype /` on the PC. Manual selection reached the Omarchy desktop. The next normal boot showed only the two logos and reached the Windows lock screen without input.
+
+## [2.64.0] - 2026-12-17
+### Added
+- **Device-Scoped NanoKVM-USB Serial `uaccess` Rule on MacBook Pro (`/etc/udev/rules.d/70-nanokvm-usb.rules`)** *(Device-Specific Permission)*:
+  - Installed `/etc/udev/rules.d/70-nanokvm-usb.rules` (`root:root`, `0644`) granting `TAG+="uaccess"` exclusively to Sipeed NanoKVM-USB serial interface `1a86:55d3` (serial `5C82073583`), matching the rule documented in `profiles/xps/gotchas/03-nanokvm-usb-serial-access.md`.
+  - Reloaded udev rules and triggered only `/sys/class/tty/ttyACM0`, eliminating repeated `pkexec`/`polkit` prompts when local tools or agents access `/dev/ttyACM0` directly without elevating privileges.
+
+### Verification
+- `udevadm verify /etc/udev/rules.d/70-nanokvm-usb.rules` passed (`Success: 1, Fail: 0`).
+- `getfacl --absolute-names /dev/serial/by-id/usb-1a86_USB_Single_Serial_5C82073583-if00` confirmed `user:jairo:rw-`.
+- `python3` `os.access` confirmed `Readable: True Writable: True` without opening the port.
+
+## [2.63.0] - 2026-12-08
+### Added
+- **Universal Gotcha Documentation (`20-omarchy-ssh-connecttimeout-proxyjump.md`)** *(General User Setting)*:
+  - Documented why Omarchy's `/etc/ssh/ssh_config.d/20-omarchy-keepalive.conf` (`ConnectTimeout 10` under `Host *`) aborts interactive SSH `ProxyJump` connections at 10 seconds with `Connection timed out during banner exchange` / `Connection to UNKNOWN port 65535 timed out`, and how setting `ConnectTimeout 0` on `ProxyJump` host blocks resolves it without modifying system-managed `/etc/ssh/` files.
+
+### Fixed
+- **Overrode Omarchy `ConnectTimeout 10` for `ProxyJump` SSH Profile** *(General User Setting)*:
+  - Added `ConnectTimeout 0` to the `ProxyJump` host block in the user's private SSH profile configuration so interactive jump-host authentication completes reliably across all Omarchy machines while keeping Omarchy's 10-second timeout for direct hosts.
+
+### Verification
+- `ssh -G` confirmed `connecttimeout 0` on the proxied host alias and `connecttimeout 10` on direct host aliases.
+- Live `ProxyJump` SSH login succeeded without timing out, and the private SSH profile repository's offline syntax checks and 18 unit tests (`python3 -m unittest discover -s tests -v`) all passed.
 
 ## [2.62.0] - 2026-12-08
 ### Added

@@ -1,0 +1,206 @@
+#!/usr/bin/env bash
+# Install or update the official Discord Phoenix native Rust client to ~/.local/opt/discord-phoenix
+# On aarch64: prefers official linux/arm64 stable when available, and otherwise installs official
+# linux/x64 stable to run via Aurora userpages (4K) + FEX-Emu (avoiding expired arm64 dev builds).
+# Usage: discord-phoenix-update [--force] [--channel <auto|stable|ptb|canary|development>] [--arch <auto|arm64|x64>]
+set -euo pipefail
+
+INSTALL_DIR="${DISCORD_PHOENIX_DIR:-${HOME}/.local/opt/discord-phoenix}"
+DATA_DIR="${XDG_DATA_HOME:-${HOME}/.local/share}"
+ICONS_TARGET="${DATA_DIR}/icons/hicolor"
+APPS_DIR="${DATA_DIR}/applications"
+VERSION_FILE="${INSTALL_DIR}/.version"
+CHANNEL_FILE="${INSTALL_DIR}/.channel"
+ARCH_FILE="${INSTALL_DIR}/.arch"
+
+FORCE=0
+REQUESTED_CHANNEL="auto"
+REQUESTED_ARCH="auto"
+
+usage() {
+    cat <<'EOF'
+Usage: discord-phoenix-update [OPTIONS]
+
+Installs or updates the official Discord Phoenix Rust client into
+~/.local/opt/discord-phoenix from Discord's official update manifests
+(requires Discord Nitro Early Access to sign in while in early access).
+
+Options:
+  -f, --force                Re-download and reinstall even if up to date
+  -c, --channel <channel>    Release channel: auto (default), stable, ptb, canary, development
+  -a, --arch <arch>          Target architecture: auto (default), arm64, x64
+                             ('auto' on aarch64 tries arm64 stable first, then x64 stable via FEX)
+  -h, --help                 Show this help message
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        -f|--force)
+            FORCE=1
+            shift
+            ;;
+        -c|--channel)
+            if [[ -z "${2:-}" || "$2" =~ ^- ]]; then
+                echo "Error: --channel requires an argument." >&2
+                exit 1
+            fi
+            REQUESTED_CHANNEL="$2"
+            shift 2
+            ;;
+        -a|--arch)
+            if [[ -z "${2:-}" || "$2" =~ ^- ]]; then
+                echo "Error: --arch requires an argument." >&2
+                exit 1
+            fi
+            REQUESTED_ARCH="$2"
+            shift 2
+            ;;
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        *)
+            echo "Error: unknown option '$1'" >&2
+            usage >&2
+            exit 1
+            ;;
+    esac
+done
+
+for cmd in curl jq brotli tar sha256sum; do
+    if ! command -v "$cmd" >/dev/null 2>&1; then
+        echo "Error: missing required command '$cmd'" >&2
+        exit 1
+    fi
+done
+
+case "$(uname -m)" in
+    aarch64|arm64) HOST_ARCH="arm64" ;;
+    x86_64|amd64)  HOST_ARCH="x64" ;;
+    *)
+        echo "Error: unsupported host architecture '$(uname -m)'" >&2
+        exit 1
+        ;;
+esac
+
+fetch_manifest() {
+    local arch="$1"
+    local ch="$2"
+    local out="$3"
+    local url="https://updates.discord.com/distributions/phoenix/manifests/latest?channel=${ch}&platform=linux&arch=${arch}"
+    local code
+    code="$(curl -sSL -o "$out" -w "%{http_code}" "$url" 2>/dev/null || echo "000")"
+    [[ "$code" == "200" ]] && jq -e '.full.url and .full.package_sha256 and .full.host_version' "$out" >/dev/null 2>&1
+}
+
+sync_icons() {
+    local src_icons="${INSTALL_DIR}/share/icons/hicolor"
+    if [[ -d "$src_icons" ]]; then
+        mkdir -p "$ICONS_TARGET"
+        cp -a "${src_icons}/." "${ICONS_TARGET}/"
+        if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+            gtk-update-icon-cache -f -t "$ICONS_TARGET" >/dev/null 2>&1 || true
+        fi
+    fi
+    if [[ -d "$APPS_DIR" ]] && command -v update-desktop-database >/dev/null 2>&1; then
+        update-desktop-database "$APPS_DIR" >/dev/null 2>&1 || true
+    fi
+}
+
+TMPDIR="$(mktemp -d)"
+trap 'rm -rf "$TMPDIR"' EXIT
+
+MANIFEST_JSON="${TMPDIR}/manifest.json"
+ACTIVE_CHANNEL=""
+ACTIVE_ARCH=""
+
+if [[ "$REQUESTED_ARCH" == "auto" && "$REQUESTED_CHANNEL" == "auto" ]]; then
+    if [[ "$HOST_ARCH" == "arm64" ]]; then
+        # Prefer native arm64 stable once Discord publishes it; otherwise use up-to-date x64 stable via FEX.
+        if fetch_manifest "arm64" "stable" "$MANIFEST_JSON"; then
+            ACTIVE_ARCH="arm64"
+            ACTIVE_CHANNEL="stable"
+        elif command -v FEX >/dev/null 2>&1 && fetch_manifest "x64" "stable" "$MANIFEST_JSON"; then
+            ACTIVE_ARCH="x64"
+            ACTIVE_CHANNEL="stable"
+        elif fetch_manifest "arm64" "development" "$MANIFEST_JSON"; then
+            ACTIVE_ARCH="arm64"
+            ACTIVE_CHANNEL="development"
+        fi
+    else
+        if fetch_manifest "x64" "stable" "$MANIFEST_JSON"; then
+            ACTIVE_ARCH="x64"
+            ACTIVE_CHANNEL="stable"
+        fi
+    fi
+else
+    local_arch="$REQUESTED_ARCH"
+    local_ch="$REQUESTED_CHANNEL"
+    [[ "$local_arch" == "auto" ]] && local_arch="$HOST_ARCH"
+    [[ "$local_ch" == "auto" ]] && local_ch="stable"
+    if fetch_manifest "$local_arch" "$local_ch" "$MANIFEST_JSON"; then
+        ACTIVE_ARCH="$local_arch"
+        ACTIVE_CHANNEL="$local_ch"
+    fi
+fi
+
+if [[ -z "$ACTIVE_CHANNEL" || -z "$ACTIVE_ARCH" ]]; then
+    echo "Error: no official Discord Phoenix manifest available (arch=${REQUESTED_ARCH}, channel=${REQUESTED_CHANNEL})." >&2
+    exit 1
+fi
+
+PKG_URL="$(jq -r '.full.url' "$MANIFEST_JSON")"
+PKG_SHA="$(jq -r '.full.package_sha256' "$MANIFEST_JSON")"
+PKG_VER="$(jq -r '.full.host_version | map(tostring) | join(".")' "$MANIFEST_JSON")"
+
+CURRENT_VER="none"
+CURRENT_CH="none"
+CURRENT_ARCH="none"
+[[ -f "$VERSION_FILE" ]] && CURRENT_VER="$(tr -d '[:space:]' < "$VERSION_FILE")"
+[[ -f "$CHANNEL_FILE" ]] && CURRENT_CH="$(tr -d '[:space:]' < "$CHANNEL_FILE")"
+[[ -f "$ARCH_FILE" ]] && CURRENT_ARCH="$(tr -d '[:space:]' < "$ARCH_FILE")"
+
+echo "Discord Phoenix: latest=${ACTIVE_ARCH}/${ACTIVE_CHANNEL} ${PKG_VER}, installed=${CURRENT_ARCH}/${CURRENT_CH} ${CURRENT_VER}"
+
+if [[ "$FORCE" -eq 0 && "$CURRENT_VER" == "$PKG_VER" && "$CURRENT_CH" == "$ACTIVE_CHANNEL" && "$CURRENT_ARCH" == "$ACTIVE_ARCH" && -d "${INSTALL_DIR}/bin" ]]; then
+    echo "Already up to date."
+    sync_icons
+    exit 0
+fi
+
+echo "Downloading Discord Phoenix ${PKG_VER} (${ACTIVE_ARCH}, ${ACTIVE_CHANNEL})..."
+curl -fL --progress-bar "$PKG_URL" -o "${TMPDIR}/full.distro"
+
+echo "Verifying SHA-256 checksum..."
+printf '%s  %s\n' "$PKG_SHA" "${TMPDIR}/full.distro" | sha256sum -c -
+
+echo "Extracting archive..."
+mkdir -p "${TMPDIR}/extracted"
+brotli -dc "${TMPDIR}/full.distro" | tar -x -C "${TMPDIR}/extracted"
+
+STAGE_DIR="${INSTALL_DIR}.staging.$$"
+rm -rf "$STAGE_DIR"
+mkdir -p "$(dirname "$INSTALL_DIR")" "$STAGE_DIR"
+
+if [[ -d "${TMPDIR}/extracted/files" ]]; then
+    cp -a "${TMPDIR}/extracted/files/." "${STAGE_DIR}/"
+else
+    cp -a "${TMPDIR}/extracted/." "${STAGE_DIR}/"
+fi
+
+printf '%s\n' "$PKG_VER" > "${STAGE_DIR}/.version"
+printf '%s\n' "$ACTIVE_CHANNEL" > "${STAGE_DIR}/.channel"
+printf '%s\n' "$ACTIVE_ARCH" > "${STAGE_DIR}/.arch"
+
+# Atomic-ish swap so an interrupted run never leaves a broken installation
+BACKUP_DIR="${INSTALL_DIR}.old.$$"
+rm -rf "$BACKUP_DIR"
+if [[ -d "$INSTALL_DIR" ]]; then
+    mv "$INSTALL_DIR" "$BACKUP_DIR"
+fi
+mv "$STAGE_DIR" "$INSTALL_DIR"
+rm -rf "$BACKUP_DIR"
+
+sync_icons
+echo "Installed Discord Phoenix ${PKG_VER} (${ACTIVE_ARCH}, ${ACTIVE_CHANNEL}) to ${INSTALL_DIR}."

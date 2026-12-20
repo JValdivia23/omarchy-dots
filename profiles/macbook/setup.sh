@@ -73,4 +73,14 @@ AttrPalmSizeThreshold=1600'
     fi
 fi
 
+# Ensure official Discord Phoenix (native ARM64 Rust client) is installed
+if [ ! -d "$HOME/.local/opt/discord-phoenix/bin" ]; then
+    echo "--> Installing official Discord Phoenix (arm64)..."
+    if [ -x "$HOME/.local/bin/discord-phoenix-update" ]; then
+        "$HOME/.local/bin/discord-phoenix-update" || true
+    elif [ -x "$SCRIPT_DIR/.local/bin/discord-phoenix-update" ]; then
+        "$SCRIPT_DIR/.local/bin/discord-phoenix-update" || true
+    fi
+fi
+
 echo "==> MacBook profile setup complete."

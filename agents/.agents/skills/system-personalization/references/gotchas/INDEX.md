@@ -29,6 +29,7 @@ These gotchas represent core operating guardrails across all installations runni
 | [`17-opencode-exe-theme-refresh.md`](17-opencode-exe-theme-refresh.md) | Safely Refresh OpenCode's Terminal-Derived Palette with npm/mise Executable Names | System | Universal (Omarchy / OpenCode V2) | Warning |
 | [`18-spotify-soloist-login-before-wifi.md`](18-spotify-soloist-login-before-wifi.md) | Spotify Soloist Can Attempt Login Before Wi-Fi Connects | System / Network | Linux with Soloist | Warning |
 | [`19-edgepad-palm-rejection-and-internal-integration.md`](19-edgepad-palm-rejection-and-internal-integration.md) | EdgePad Virtual Touchpad Palm Rejection & Internal Integration | Input / System | Universal (Laptops) | Warning |
+| [`20-omarchy-ssh-connecttimeout-proxyjump.md`](20-omarchy-ssh-connecttimeout-proxyjump.md) | Omarchy System `ConnectTimeout 10` Breaks Interactive SSH `ProxyJump` | System / Network | Universal (Omarchy) | Warning |
 
 ---
 
@@ -39,6 +40,7 @@ Hardware-specific workarounds live inside each profile directory under `profiles
 | ID / File | Title | Category | Target Hardware | Severity |
 |-----------|-------|----------|-----------------|----------|
 | [`01-macbook-arm64-steam-fex-and-dota2.md`](../../../../../../profiles/macbook/gotchas/01-macbook-arm64-steam-fex-and-dota2.md) | ARM64 Steam (`omarchy-steam-fex`) Missing `sdk64`/`sdk32` & Dota 2 Honeykrisp Shadow Artifacts | Hardware / System / Display | MacBook Pro M4 Pro (`macbook`) | Warning |
+| [`02-macbook-arm64-discord-phoenix-channel.md`](../../../../../../profiles/macbook/gotchas/02-macbook-arm64-discord-phoenix-channel.md) | ARM64 Discord Phoenix Channel Manifests & Native Packaging | System | MacBook Pro M4 Pro (`macbook`) | Info |
 | [`01-z890-refind-dual-boot.md`](../../../../../../profiles/desktop/gotchas/01-z890-refind-dual-boot.md) | rEFInd tool icons and duplicate Windows boot entries | System | Gigabyte Z890 (`desktop`) | Info |
 | [`01-xps-13-display-and-input.md`](01-xps-13-display-and-input.md) | Dell XPS 13 (DX13260) Display Scaling & Touchpad Configuration | Display / Input | Dell XPS 13 (`xps`) | Info |
 | [`02-rclone-onedrive-business-drive-selection.md`](02-rclone-onedrive-business-drive-selection.md) | Rclone OneDrive Business/Education Missing Files (Drive Selection Gotcha) | System / Network | Dell XPS 13 (`xps`) | Warning |

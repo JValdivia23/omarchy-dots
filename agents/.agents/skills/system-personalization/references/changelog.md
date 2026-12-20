@@ -2,6 +2,17 @@
 
 A dated log of all package changes, configurations, script modifications, and hardware upgrades.
 
+## [2.72.0] - 2026-12-19
+### Added
+- **Omacast `Close Gaming` Command & Automatic `Friends List` Recovery (`profiles/macbook/`)** *(Device-specific: MacBook Pro M4 Pro)*:
+  - Added `--close` (and detached `--close-cleanup`) mode to `profiles/macbook/.local/bin/gaming-session-launch`: stops any active launch watcher, closes Discord and any non-Steam windows on WS 4 via `hl.dsp.window.close`, cleanly shuts down Steam via `omarchy-launch-steam -shutdown` (so Steam preserves open `Friends List` and chat windows for recovery, with an 8-second fallback cleanup if any WS 4 Steam window lingers; if a game is currently running, closes only WS 4 UI windows without killing the active game), and switches focus away from WS 4 if currently active.
+  - Updated `gaming-session-launch`'s launch/watch flow to automatically open `Friends List` (`omarchy-launch-steam steam://open/friends`) once Steam main is ready if it didn't auto-restore on its own, then arrange Discord + Steam + restored chats + Friends List into the exact 4-pane WS 4 grid.
+  - Added Omacast Script Command `profiles/macbook/.config/omacast/script-commands/close-gaming.sh` (**Close Gaming**, `🛑`, stowed to `~/.config/omacast/script-commands/close-gaming.sh`).
+
+### Verification
+- Validated Bash syntax (`bash -n`), stowed `profiles/macbook` cleanly (`--no-folding`), and dry-ran `--close` and default modes against live Hyprland clients.
+- Confirmed Omacast's `ScriptCommandSource` scanner and `ScriptCommands.js` parser discover all 4 MacBook commands (`Close Gaming`, `Dota 2 Setup`, `Gaming Setup`, `Toggle F-Keys`).
+
 ## [2.71.0] - 2026-12-19
 ### Added
 - **Focus-Aware Dota 2 Keyboard Mode & Omacast `Toggle F-Keys` (`profiles/macbook/`)** *(Device-specific: MacBook Pro M4 Pro)*:
@@ -28,14 +39,15 @@ A dated log of all package changes, configurations, script modifications, and ha
 
 ## [2.69.0] - 2026-12-19
 ### Fixed
-- **Quick Spotify Legacy `librespot` Fallback & Omarchy `plugins[]` Settings Lookup (`JValdivia23/Quick-Spotify` `9f5bd60`)** *(General User Setting)*:
+- **Quick Spotify Legacy `librespot` Fallback, Omarchy `plugins[]` Settings Lookup & Soloist Auto-Start (`JValdivia23/Quick-Spotify` `9f5bd60`..`0d2e3d2`)** *(General User Setting)*:
   - Stopped `omarchy-spotify.service` (legacy `librespot`, which fails with `error audio key 0 1` and kills Soloist via systemd `Conflicts=`) and restarted `quick-spotify-soloist.service`.
-  - Fixed `quickshell.spotify` (`manifest.json`, `Service.qml`, `Panel.qml`, `standalone/shell.qml`, `tests/integration/AppSmoke.qml`) to default `builtInReceiver` to `"Off"`, read `plugins[]` settings from `~/.config/omarchy/shell.json` via `FileView` when Omarchy's `PluginShellApi` hides `shellConfig`, route `startEngine()` and the Devices popup controls to Soloist instead of legacy `librespot`, and wake Soloist cleanly in `dispatchPendingPlayback`.
+  - Fixed `quickshell.spotify` (`manifest.json`, `Service.qml`, `Panel.qml`, `standalone/shell.qml`, `tests/integration/AppSmoke.qml`) to default `builtInReceiver` to `"Off"`, read `plugins[]` settings from `~/.config/omarchy/shell.json` via `FileView` when Omarchy's `PluginShellApi` hides `shellConfig`, route `startEngine()` and the Devices popup controls to Soloist instead of legacy `librespot`, auto-start/activate Soloist whenever Quick Spotify opens, and fix undefined `root.soloistManager` `TypeError`s in `soloistDiscoveryTimer` and `dispatchPendingPlayback`.
+  - Restarted `omarchy-shell` (`omarchy restart shell`) so the cached plugin code reloaded into the live shell session.
   - Documented the Omarchy `PluginShellApi` `plugins[]` gotcha in `references/gotchas/21-omarchy-plugin-shell-config-fallback.md` and indexed it in `references/gotchas/INDEX.md`.
 
 ### Verification
 - Passed `omarchy plugin validate`, `standalone/validate-manifest.sh`, `qmllint`, `qmltestrunner` (191/191), Python tests (25/25), `tests/test-scripts.sh`, and `scripts/test-quickshell.sh` (5/5 integration suites).
-- Confirmed `omarchy-shell` hot-reloaded `quickshell.spotify` with zero QML errors, `quick-spotify-soloist.service` is `active`, and `omarchy-spotify.service` is `inactive`.
+- Confirmed restarted `omarchy-shell` loaded `quickshell.spotify` with zero `TypeError`/`ReferenceError` logs, `quick-spotify-soloist.service` is `active` (`logged in: yes`, `active device: yes`), and `omarchy-spotify.service` is `inactive`.
 
 ## [2.68.0] - 2026-12-19
 ### Added

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Launch a gaming session on Hyprland:
-#   - Discord (web app) + Steam -> Workspace 4
-#   - Optional (--dota): Dota 2 -> Workspace 5
+# Launch or close a gaming session on Hyprland:
+#   - Default:  Discord (web app) + Steam (+ Friends List) -> Workspace 4
+#   - --dota:   Discord + Steam -> WS 4, Dota 2 -> WS 5
+#   - --close:  Close Discord & all WS 4 windows and cleanly shut down Steam
 #
 # Designed to be invoked from Omacast Script Commands (closes stdio on all
 # detached child processes so Omacast exits immediately with a HUD toast).
@@ -10,6 +11,8 @@ set -euo pipefail
 WS_GAMING=4
 WS_DOTA=5
 WITH_DOTA=false
+CLOSE_MODE=false
+CLOSE_CLEANUP=false
 WATCH_MODE=false
 DRY_RUN=false
 
@@ -17,6 +20,14 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --dota)
             WITH_DOTA=true
+            shift
+            ;;
+        --close)
+            CLOSE_MODE=true
+            shift
+            ;;
+        --close-cleanup)
+            CLOSE_CLEANUP=true
             shift
             ;;
         --watch)
@@ -28,7 +39,7 @@ while [[ $# -gt 0 ]]; do
             shift
             ;;
         -h|--help)
-            echo "Usage: gaming-session-launch [--dota] [--dry-run]"
+            echo "Usage: gaming-session-launch [--dota | --close] [--dry-run]"
             exit 0
             ;;
         *)
@@ -129,6 +140,130 @@ focus_window() {
 tile_window() {
     local addr="$1"
     dispatch_hypr "hl.dsp.window.float({ action = \"off\", window = \"address:${addr}\" })" || true
+}
+
+close_window() {
+    local addr="$1"
+    dispatch_hypr "hl.dsp.window.close({ window = \"address:${addr}\" })" || true
+}
+
+stop_prior_watcher() {
+    if [[ -f "$WATCHER_PID_FILE" ]]; then
+        local old_pid
+        old_pid="$(cat "$WATCHER_PID_FILE" 2>/dev/null || true)"
+        if [[ -n "$old_pid" && "$old_pid" =~ ^[0-9]+$ ]] && kill -0 "$old_pid" 2>/dev/null; then
+            if [[ "$DRY_RUN" == true ]]; then
+                echo "[dry-run] kill prior watcher PID $old_pid"
+            else
+                kill "$old_pid" 2>/dev/null || true
+            fi
+        fi
+        if [[ "$DRY_RUN" == false ]]; then
+            rm -f "$WATCHER_PID_FILE"
+        fi
+    fi
+}
+
+run_close_cleanup() {
+    # Wait up to 8s for `steam -shutdown` to close all Steam windows cleanly
+    # (preserving open Friends List / chats), then close any lingering WS 4 Steam windows.
+    local i
+    for (( i = 0; i < 16; i++ )); do
+        if ! pgrep -x steam >/dev/null 2>&1; then
+            exit 0
+        fi
+        sleep 0.5
+    done
+
+    local clients addr
+    clients="$(get_clients_json)"
+    while IFS= read -r addr; do
+        [[ -z "$addr" ]] && continue
+        close_window "$addr"
+    done < <(
+        jq -r --argjson ws "$WS_GAMING" '
+            .[] | select(.workspace.id == $ws and ((.class // "") == "steam" or (.initialClass // "") == "steam")) | .address
+        ' <<< "$clients"
+    )
+}
+
+run_close_gaming() {
+    stop_prior_watcher
+
+    local clients
+    clients="$(get_clients_json)"
+
+    local active_game=0
+    if jq -e '.[] | select(((.tags // []) | any(. == "game" or . == "game*" or . == "steam-game" or . == "steam-game*")) or ((.class // "") | ascii_downcase | test("^(dota2|steam_app_\\d+)$")))' <<< "$clients" >/dev/null 2>&1; then
+        active_game=1
+    fi
+
+    # 1. Close Discord (anywhere) and any non-Steam windows on WS 4
+    local addr
+    while IFS= read -r addr; do
+        [[ -z "$addr" ]] && continue
+        close_window "$addr"
+    done < <(
+        jq -r --argjson ws "$WS_GAMING" '
+            .[]
+            | select(
+                (
+                    ((.class // "") | ascii_downcase | test("^(chrome|chromium|brave|msedge|vivaldi)-discord\\.com"))
+                    or ((.initialClass // "") | ascii_downcase | test("^(chrome|chromium|brave|msedge|vivaldi)-discord\\.com"))
+                )
+                or (
+                    .workspace.id == $ws
+                    and ((.class // "") != "steam" and (.initialClass // "") != "steam")
+                )
+            )
+            | .address
+        ' <<< "$clients"
+    )
+
+    # 2. Shut down Steam cleanly (so Steam saves Friends List & open chats for recovery)
+    #    unless a game is currently running (in which case only close WS 4 Steam UI windows).
+    local steam_present=0
+    if pgrep -x steam >/dev/null 2>&1 || jq -e '.[] | select((.class // "") == "steam" or (.initialClass // "") == "steam")' <<< "$clients" >/dev/null 2>&1; then
+        steam_present=1
+    fi
+
+    if (( steam_present == 1 )); then
+        if (( active_game == 0 )); then
+            if [[ "$DRY_RUN" == true ]]; then
+                echo "[dry-run] setsid omarchy-launch-steam -shutdown"
+                echo "[dry-run] setsid $0 --close-cleanup"
+            else
+                setsid omarchy-launch-steam -shutdown </dev/null >/dev/null 2>&1 &
+                setsid "$0" --close-cleanup </dev/null >/dev/null 2>&1 &
+            fi
+        else
+            while IFS= read -r addr; do
+                [[ -z "$addr" ]] && continue
+                close_window "$addr"
+            done < <(
+                jq -r --argjson ws "$WS_GAMING" '
+                    .[] | select(.workspace.id == $ws and ((.class // "") == "steam" or (.initialClass // "") == "steam")) | .address
+                ' <<< "$clients"
+            )
+        fi
+    fi
+
+    # 3. If currently viewing WS 4, switch focus to another occupied workspace (or WS 1)
+    local active_ws
+    active_ws="$(hyprctl activeworkspace -j 2>/dev/null | jq -r '.id // empty')"
+    if [[ "$active_ws" == "$WS_GAMING" ]]; then
+        local fallback_ws
+        fallback_ws="$(hyprctl workspaces -j 2>/dev/null | jq -r --argjson ws "$WS_GAMING" '
+            ([ .[] | select(.id != $ws and .id > 0 and .windows > 0) | .id ] | sort | first) // 1
+        ')"
+        focus_workspace "${fallback_ws:-1}"
+    fi
+
+    if (( active_game == 1 )); then
+        echo "Closed WS ${WS_GAMING} (kept running game alive)"
+    else
+        echo "Closed WS ${WS_GAMING} (Discord & Steam)"
+    fi
 }
 
 get_ws4_monitor_logical_size() {
@@ -328,6 +463,9 @@ run_watcher() {
     start_ts=$(date +%s)
     local seen_discord=0
     local seen_steam=0
+    local seen_steam_main_at=0
+    local seen_friends=0
+    local friends_requested=0
     local seen_dota=0
     local settle_deadline=0
     declare -A handled=()
@@ -357,9 +495,15 @@ run_watcher() {
             fi
         done < <(list_discord_windows <<< "$clients")
 
-        while IFS=$'\t' read -r addr ws; do
+        while IFS=$'\t' read -r addr ws title; do
             [[ -z "$addr" ]] && continue
             seen_steam=1
+            if [[ "$title" == "Steam" && "$seen_steam_main_at" -eq 0 ]]; then
+                seen_steam_main_at="$now_ts"
+            fi
+            if [[ "$title" == "Friends List" ]]; then
+                seen_friends=1
+            fi
             if [[ -z "${handled[$addr]:-}" ]]; then
                 handled["$addr"]=1
                 ws4_changed=1
@@ -367,7 +511,20 @@ run_watcher() {
                     move_window_silent "$WS_GAMING" "$addr"
                 fi
             fi
-        done < <(list_steam_windows <<< "$clients")
+        done < <(
+            jq -r '
+                .[]
+                | select((.class // "") == "steam" or (.initialClass // "") == "steam")
+                | "\(.address)\t\(.workspace.id // -1)\t\(.title // "")"
+            ' <<< "$clients"
+        )
+
+        # Once Steam main has been visible for ~2s without Friends List auto-opening,
+        # open Friends List so WS 4 recovers the full Discord + Steam + Friends grid.
+        if (( seen_steam_main_at > 0 && seen_friends == 0 && friends_requested == 0 && (now_ts - seen_steam_main_at) >= 2 )); then
+            friends_requested=1
+            spawn_detached omarchy-launch-steam steam://open/friends
+        fi
 
         if (( ws4_changed == 1 && seen_dota == 0 )); then
             arrange_ws4
@@ -390,15 +547,15 @@ run_watcher() {
 
         if [[ "$WITH_DOTA" == true ]]; then
             if (( seen_dota == 1 && settle_deadline == 0 )); then
-                if (( seen_discord == 1 && seen_steam == 1 )); then
+                if (( seen_discord == 1 && seen_steam == 1 && seen_friends == 1 )); then
                     settle_deadline=$(( now_ts + 2 ))
                 else
                     settle_deadline=$(( now_ts + 6 ))
                 fi
             fi
         else
-            if (( seen_discord == 1 && seen_steam == 1 && settle_deadline == 0 )); then
-                # Brief grace window so Steam secondary windows (Friends List, etc.) settle on WS 4
+            if (( seen_discord == 1 && seen_steam == 1 && seen_friends == 1 && settle_deadline == 0 )); then
+                # Brief grace window so any restored Steam chat windows settle on WS 4
                 settle_deadline=$(( now_ts + 4 ))
             fi
         fi
@@ -407,22 +564,23 @@ run_watcher() {
     done
 }
 
+if [[ "$CLOSE_CLEANUP" == true ]]; then
+    run_close_cleanup
+    exit 0
+fi
+
+if [[ "$CLOSE_MODE" == true ]]; then
+    run_close_gaming
+    exit 0
+fi
+
 if [[ "$WATCH_MODE" == true ]]; then
     run_watcher
     exit 0
 fi
 
 # Stop any prior watcher from an earlier trigger
-if [[ -f "$WATCHER_PID_FILE" ]]; then
-    old_pid="$(cat "$WATCHER_PID_FILE" 2>/dev/null || true)"
-    if [[ -n "$old_pid" && "$old_pid" =~ ^[0-9]+$ ]] && kill -0 "$old_pid" 2>/dev/null; then
-        if [[ "$DRY_RUN" == true ]]; then
-            echo "[dry-run] kill prior watcher PID $old_pid"
-        else
-            kill "$old_pid" 2>/dev/null || true
-        fi
-    fi
-fi
+stop_prior_watcher
 
 clients="$(get_clients_json)"
 
@@ -446,13 +604,23 @@ fi
 
 # 2. Steam -> WS 4 (and Dota 2 -> WS 5 when --dota is passed)
 steam_windows_found=0
-while IFS=$'\t' read -r addr ws; do
+friends_found=0
+while IFS=$'\t' read -r addr ws title; do
     [[ -z "$addr" ]] && continue
     steam_windows_found=1
+    if [[ "$title" == "Friends List" ]]; then
+        friends_found=1
+    fi
     if [[ "$ws" != "$WS_GAMING" ]]; then
         move_window_silent "$WS_GAMING" "$addr"
     fi
-done < <(list_steam_windows <<< "$clients")
+done < <(
+    jq -r '
+        .[]
+        | select((.class // "") == "steam" or (.initialClass // "") == "steam")
+        | "\(.address)\t\(.workspace.id // -1)\t\(.title // "")"
+    ' <<< "$clients"
+)
 
 dota_found=0
 if [[ "$WITH_DOTA" == true ]]; then
@@ -502,9 +670,9 @@ else
     arrange_ws4
 fi
 
-# 4. Start detached watcher if any requested window has not appeared yet (or Steam is still starting)
+# 4. Start detached watcher if any requested window has not appeared yet (or Friends List needs opening)
 needs_watch=false
-if (( discord_found == 0 || steam_windows_found == 0 )); then
+if (( discord_found == 0 || steam_windows_found == 0 || friends_found == 0 )); then
     needs_watch=true
 fi
 if [[ "$WITH_DOTA" == true && "$dota_found" -eq 0 ]]; then

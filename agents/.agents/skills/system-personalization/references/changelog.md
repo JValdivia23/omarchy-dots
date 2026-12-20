@@ -2,6 +2,20 @@
 
 A dated log of all package changes, configurations, script modifications, and hardware upgrades.
 
+## [2.68.0] - 2026-12-19
+### Added
+- **Floating Window Rule for Quick Spotify (`core/.config/hypr/hyprland.lua`)** *(General User Setting)*:
+  - Added universal Hyprland `o.window` rule matching `{ class = "^(org\\.quickshell|quick-spotify)$", title = "^Quick Spotify$" }` with `{ float = true, center = true, size = { 980, 720 } }` so Quick Spotify opens centered and floating instead of tiling (covering both Omarchy shell plugin mode and standalone mode, and registering with Omarchy's `o.floating_apps`).
+
+### Changed
+- **Quick Spotify Shortcut (`core/.config/hypr/bindings-common.lua`)** *(General User Setting)*:
+  - Rebound `SUPER + SHIFT + M` (previously Omarchy's default `Music` / `{ omarchy = "spotify" }`) to `{ panel = "quickshell.spotify" }` (`Quick Spotify`) so pressing `SUPER + SHIFT + M` toggles the floating Quick Spotify window. Updated `references/keybindings.md`.
+
+### Verification
+- Validated with `hyprctl reload` (`ok`) and `hyprctl configerrors` (empty/clean).
+- Live-tested via `omarchy-shell shell toggle quickshell.spotify` and `hyprctl clients -j`: confirmed `class: "org.quickshell"`, `title: "Quick Spotify"`, `floating: true`, `at: [374, 215]`, `size: [980, 720]`.
+- Verified `omarchy menu keybindings --print` and `hyprctl binds -j` report `SUPER SHIFT + M → Quick Spotify`.
+
 ## [2.67.0] - 2026-12-19
 ### Added
 - **Omacast Gaming & Dota 2 Workspace Launcher Scripts (`profiles/macbook/`)** *(Device-specific: MacBook Pro M4 Pro)*:

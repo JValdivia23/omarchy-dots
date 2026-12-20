@@ -110,6 +110,10 @@ o.rebind("SUPER + SHIFT + Y", "Stream Tube", {
   launch = streamtube_cmd
 })
 
+-- Toggle Quick Spotify panel (floating Quickshell player)
+-- Previously bound to: Music ({ omarchy = "spotify" })
+o.rebind("SUPER + SHIFT + M", "Quick Spotify", { panel = "quickshell.spotify" })
+
 -- Interactive Window Resize Mode (Keyboard & Touchscreen / Mouse)
 -- Enter with SUPER + R. Use Arrow keys / HJKL or mouse drag. Exit with Escape, Return, or SUPER + R.
 local function resize_dir(dx, dy, ratio)

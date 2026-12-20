@@ -99,7 +99,7 @@ Configured in `~/.config/hypr/bindings-common.lua` to provide smooth, familiar t
 | `SUPER` + `SHIFT` + `N` | Editor | Text editor (Neovim / GUI editor) |
 | `SUPER` + `SHIFT` + `A` | ChatGPT | AI assistant webapp |
 | `SUPER` + `SHIFT` + `D` | Docker | Docker CLI / Manager |
-| `SUPER` + `SHIFT` + `M` | Music | Audio & music player |
+| `SUPER` + `SHIFT` + `M` | Quick Spotify | Floating Quick Spotify player panel (`{ panel = "quickshell.spotify" }`, replaces default Music / Spotify webapp) |
 | `SUPER` + `SHIFT` + `X` | X | Social webapp |
 
 ---

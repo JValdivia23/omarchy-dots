@@ -24,6 +24,13 @@ o.window(".*", { idle_inhibit = "fullscreen" })
 -- Float zbar barcode/QR reader window
 o.window("^zbar$", { float = true, center = true })
 
+-- Float and center Quick Spotify window (Omarchy plugin and standalone)
+o.window({ class = "^(org\\.quickshell|quick-spotify)$", title = "^Quick Spotify$" }, {
+  float = true,
+  center = true,
+  size = { 980, 720 },
+})
+
 -- Load core personal keybinding overrides.
 require("hypr.bindings-common")
 

@@ -1,0 +1,3 @@
+# Allow active user session to read SW_TABLET_MODE on Surface Go 3 Intel HID switches
+# Numbered 70- so it runs before 73-seat-late.rules (which applies TAG+="uaccess").
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="Intel HID switches", TAG+="uaccess"

@@ -1,0 +1,14 @@
+[Unit]
+Description=COSMIC Touchscreen Short-Hold Left Click Helper (Surface Go 3)
+PartOf=graphical-session.target
+After=graphical-session.target
+ConditionEnvironment=XDG_CURRENT_DESKTOP=COSMIC
+
+[Service]
+Type=simple
+ExecStart=/home/user/.local/bin/cosmic-touch-hold-click
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

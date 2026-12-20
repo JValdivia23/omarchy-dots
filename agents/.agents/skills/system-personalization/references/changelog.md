@@ -2,7 +2,43 @@
 
 A dated log of all package changes, configurations, script modifications, and hardware upgrades.
 
-## [2.45.0] - 2026-11-23
+## [2.49.0] - 2026-12-20
+### Added
+- **COSMIC Desktop Wayland Session (`surface-go3`)** *(Device-Specific Setting)*:
+  - Installed the full `cosmic` package group (`1:1.12.0-1`, 30 group members / 49 packages total including `cosmic-session`, `cosmic-comp`, `cosmic-osk`, `cosmic-panel`, `cosmic-store`, `cosmic-terminal`, `cosmic-files`, `cosmic-viewer`, `cosmic-player`, `cosmic-text-editor`, `cosmic-monitor`, `cosmic-theme-bundles`, `cosmic-wallpapers`, and `xdg-desktop-portal-cosmic`) via `pkexec pacman -S --needed --noconfirm cosmic`.
+  - Added `/usr/share/wayland-sessions/cosmic.desktop` (`Exec=/usr/bin/start-cosmic`), leaving `/etc/greetd/config.toml` and the modified `linux-omarchy` (`7.3.10-1-omarchy`) UKI/Surface Go 3 initcpio hooks intact.
+- **COSMIC Short-Hold Touch-to-Click Helper (`surface-go3`)** *(Device-Specific Setting)*:
+  - Added passive `ELAN9038` short-hold (`350 ms`) → rotation-aware `/dev/uinput` absolute pointer `BTN_LEFT` click helper `profiles/surface-go3/.local/bin/cosmic-touch-hold-click` (symlinked to `~/.local/bin/cosmic-touch-hold-click`), COSMIC-gated user service `profiles/surface-go3/.config/systemd/user/cosmic-touch-hold-click.service` (enabled & started), and udev rule `profiles/surface-go3/system/70-surface-go3-touch-uaccess.rules` installed to `/etc/udev/rules.d/70-surface-go3-touch-uaccess.rules` (`TAG+="uaccess"`, numbered `< 73-seat-late.rules`).
+  - Documented the `libcosmic` `segmented_button` / `nav_bar` touch highlight-only bug and fix in `profiles/surface-go3/gotchas/12-cosmic-touch-segmented-button-hold-click.md`.
+- **COSMIC Top-Bar Tablet Controls — Auto-Rotate & Auto OSK (`surface-go3`)** *(Device-Specific Setting)*:
+  - Added `profiles/surface-go3/.local/bin/cosmic-autorotate-tray` (symlinked to `~/.local/bin/cosmic-autorotate-tray`), user systemd unit `profiles/surface-go3/.config/systemd/user/cosmic-autorotate-tray.service` (symlinked to `~/.config/systemd/user/cosmic-autorotate-tray.service`, ordered after `com.system76.CosmicStatusNotifierWatcher.service`), and COSMIC-only autostart `profiles/surface-go3/.config/autostart/cosmic-autorotate-tray.desktop` (`OnlyShowIn=COSMIC;` → `systemctl --user start cosmic-autorotate-tray.service`).
+  - Uses `AyatanaAppIndicator3` (`rotation-allowed-symbolic` / `rotation-locked-symbolic`) in COSMIC's top-bar Status Area with a unified menu: **Auto-Rotate** toggle (persisted in `~/.config/cosmic-autorotate/state.json`), manual orientation overrides, **Auto On-Screen Keyboard** toggle, live keyboard status, and a manual **Show / Hide Keyboard** trigger (`com.system76.CosmicOSK` D-Bus `Activate`).
+  - Watches `net.hadess.SensorProxy` over D-Bus → `cosmic-randr` (ANSI-stripped, preserving scale & refresh) for auto-rotation, and `GUdev` (`input` subsystem) for physical keyboards (`ID_INPUT_KEYBOARD=1` on USB/Bluetooth/etc.) to atomically toggle `~/.config/cosmic/com.system76.CosmicOSK/v1/ime_activation` (`false` when a physical keyboard is attached, `true` when detached; `always_shown` kept `false`).
+
+### Changed
+- **Switched Display Manager to `cosmic-greeter` (`surface-go3`)** *(Device-Specific Setting)*:
+  - Disabled `greetd.service` (Omarchy password-only splash greeter) and enabled `cosmic-greeter.service` + `cosmic-greeter-daemon.service` (`/etc/systemd/system/display-manager.service` → `cosmic-greeter.service`) to provide a Wayland session selector (COSMIC, Hyprland, Plasma, etc.) across reboots without modifying `/etc/greetd/config.toml`.
+
+### Removed
+- **Denial Wayland Compositor (`surface-go3`)** *(Device-Specific Setting)*:
+  - Removed `denial` (`0.7.5-1`) and `denial-flutter-engine` (`1:0.7.5-1`) along with unneeded dependencies (`zenity`, `xdg-desktop-portal-wlr`, `rtkit`, `adobe-source-han-sans-cn-fonts`; ~199.9 MiB freed) via `pkexec pacman -Rns --noconfirm denial denial-flutter-engine`.
+  - Removed `/usr/share/wayland-sessions/denial.desktop`.
+
+### Verification
+- Verified `/usr/share/wayland-sessions/cosmic.desktop` exists and `/usr/share/wayland-sessions/denial.desktop` is removed.
+- Confirmed `/etc/greetd/config.toml` remains unchanged (`omarchy-login` greeter) and `mkinitcpio` rebuilt the `linux-omarchy` UKI with `surface_device_modules.conf` and `zz-surface-go3-hid-multitouch.conf`.
+
+## [2.48.0] - 2026-11-25
+### Added
+- **Plasma Mobile SDDM Wayland Session (`surface-go3`)** *(Device-Specific Setting)*:
+  - Installed `plasma-mobile` (`6.8.1-1`), `plasma-settings` (`26.08.2-1`), `kscreen` (`6.8.1-1`), and `bluedevil` (`1:6.8.1-1`) via `pkexec pacman -S` (132 packages total).
+  - Added `/usr/share/wayland-sessions/plasma-mobile.desktop` (`Plasma Mobile`) and `/usr/share/wayland-sessions/plasma.desktop` (`Plasma (Wayland)`), selectable in SDDM (`surface-go3-chooser`) under **Other sessions**.
+
+### Verification
+- Verified `/usr/share/wayland-sessions/plasma-mobile.desktop` (`startplasmamobile`) and `/usr/share/wayland-sessions/plasma.desktop` (`startplasma-wayland`) exist.
+- Confirmed XDG portal isolation: `~/.config/xdg-desktop-portal/hyprland-portals.conf` and `/usr/share/xdg-desktop-portal/hyprland-portals.conf` remain intact alongside `/usr/share/xdg-desktop-portal/kde-portals.conf`.
+
+## [2.47.0] - 2026-11-23
 ### Added
 - **EdgePad Physical-Millimeter Edge Autoscaling (`core/.local/bin/edgepad-launch`, `tests/test_edgepad_launch.py`)** *(General User Setting)*:
   - Added standard-library Python launcher `core/.local/bin/edgepad-launch` (symlinked to `~/.local/bin/edgepad-launch`) that queries the active touchpad's physical X width via Linux evdev `EVIOCGABS` (`ABS_MT_POSITION_X` / `ABS_X`) with `udevadm` `ID_INPUT_WIDTH_MM` fallback, computes the exact normalized `--edge-width` for `EDGEPAD_EDGE_MM` (default `5.0 mm`, clamped to `[0.02, 0.15]`), and replaces itself via `os.execv` with `edgepad daemon` so systemd `Type=notify` and `SIGHUP` reloads continue targeting the native daemon process directly.
@@ -13,13 +49,14 @@ A dated log of all package changes, configurations, script modifications, and ha
   - Updated `core/.config/systemd/user/edgepad.service` to start via `%h/.local/bin/edgepad-launch` with `Environment=EDGEPAD_EDGE_MM=5.0`.
   - Reduced the fallback `edge_width` in `core/.config/edgepad/edgepad.toml` from `0.10` (11.7 mm per side on the XPS 13) to `0.045` (~5 mm fallback on typical ~110 mm laptop touchpads).
   - On the XPS 13 (`117.3 mm × 66.5 mm` touchpad), EdgePad now claims `edge_width = 0.0426` (**5.00 mm** on left and right edges, down from 11.7 mm per side), freeing ~13.5 mm of center trackpad width and drastically reducing accidental horizontal/multi-finger triggers.
+  - Deployed on `surface-go3` (`94.1 mm × 52.4 mm` Microsoft Surface Keyboard Touchpad): `edgepad-launch` autoscales to `edge_width = 0.0531` (**5.00 mm** per side, down from 9.4 mm).
 
 ### Verification
 - `python3 -B -m unittest discover -s ~/dotfiles/tests -p 'test_edgepad_launch.py' -v` (7/7 tests passed).
-- `~/.local/bin/edgepad-launch --dry-run` resolved `/dev/input/event9` (`117.3mm`) → `--edge-width 0.0426` (`5.00mm`).
-- `systemctl --user daemon-reload && systemctl --user restart edgepad.service` started cleanly (`Main PID` is native `edgepad`, `edge_widths=left=0.043 right=0.043`); `edgepad doctor` passed (`ok=15 warn=0 fail=0`).
+- `~/.local/bin/edgepad-launch --dry-run` resolved `/dev/input/event9` (`117.3mm`) → `--edge-width 0.0426` (`5.00mm`) on `xps`.
+- `systemctl --user daemon-reload && systemctl --user restart edgepad.service` started cleanly on both `xps` (`edge_widths=left=0.043 right=0.043`) and `surface-go3` (`device=/dev/input/event7 physical_width=94.1mm target=5.0mm -> edge_width=0.0531 (5.00mm)`); `edgepad doctor` passed (`ok=15 warn=0 fail=0`).
 
-## [2.44.0] - 2026-11-23
+## [2.46.0] - 2026-11-23
 ### Added
 - **Spotify Soloist + Omarchy Spotify Combo** *(General User Setting)*:
   - Installed Spotify Soloist (`1.4.0.6`, official Linux `x86_64` headless Connect receiver) into `~/.local/lib/spotify-soloist/` with symlink `~/.local/bin/soloist`.
@@ -35,6 +72,27 @@ A dated log of all package changes, configurations, script modifications, and ha
 ### Verification
 - `~/.local/bin/soloist --version` reports `soloist 1.4.0.6` (`linux/x86_64`); `spotify-soloist.service` active and streaming audio as `XPS Soloist`.
 - `omarchy plugin list` reports `omarchy.bar` enabled, `jairo.bar` disabled, and `quickshell.spotify` enabled in `~/.config/omarchy/shell.json` (`bar.layout.left`).
+
+## [2.45.0] - 2026-11-21
+### Fixed
+- **Restored Bar Vitals (`osesantos.vitals`) & Custom Bar Layout (`core/.config/omarchy/shell.json`)**:
+  - Restored `~/dotfiles/core/.config/omarchy/shell.json` from `HEAD` via `git -C ~/dotfiles checkout -- core/.config/omarchy/shell.json` after it was overwritten with the stock Omarchy default at `2026-11-21 12:28`, bringing back `osesantos.vitals` (`cpu`, `memory`, `sensors`), `jairo.bar` (`locked: true`, `background: "none"`), `jairo.minimized-windows`, `com.omastorm.radar`, `superwhisper.panel`, `omarchy.media`, custom `omarchy.elsewhen` cities, and `typecraft.omacast`.
+  - Ran `omarchy restart shell` to reload `jairo.bar` and the restored widget layout cleanly.
+
+### Verification
+- `omarchy plugin validate ~/.config/omarchy/plugins/osesantos.vitals` passed cleanly.
+- `omarchy-shell shell debugBarGeometry` confirmed all three `osesantos.vitals` widgets in `bar.layout.left` are `visible: true` (`width: 59`, `51`, `51`, `height: 26`) alongside `superwhisper.panel` in `tray`.
+
+## [2.44.0] - 2026-11-21
+### Added
+- **Universal Polkit <-> Omarchy Passwordless Sudo Bridge (System-Wide)**:
+  - Added `/usr/local/bin/omarchy-polkit-sync` to mirror active Omarchy sudoers grants (`/etc/sudoers.d/99-omarchy-{permanent-,}nopasswd-*`) into `/run/omarchy-polkit-nopasswd/<user>` (`root:polkitd`, `0640`), storing either `permanent` or the `NOTAFTER` UTC timestamp.
+  - Added and enabled `/etc/systemd/system/omarchy-polkit-sync.path` (`PathChanged=/etc/sudoers.d`) and `/etc/systemd/system/omarchy-polkit-sync.service` so enable, renew, disable, timer expiry, and reboot states stay synced automatically.
+  - Added `/etc/polkit-1/rules.d/49-omarchy-nopasswd-sudo.rules` allowing all Polkit actions (including `pkexec`) without a password while the user's Omarchy passwordless sudo grant is active and unexpired (`Date.now() < NOTAFTER` or `permanent`), with zero modifications to `polkit.service` hardening or Omarchy package files.
+
+### Verification
+- Enabled and started `omarchy-polkit-sync.service` and `omarchy-polkit-sync.path` (`active (waiting)`), confirmed `/run/omarchy-polkit-nopasswd/user` (`root:polkitd`, `0640`) mirrored `20261122193438Z`.
+- Ran `pkexec /usr/bin/id`: returned `uid=0(root) gid=0(root) groups=0(root)` immediately with no password prompt and zero errors in `journalctl -u polkit.service`.
 
 ## [2.43.0] - 2026-11-21
 ### Fixed

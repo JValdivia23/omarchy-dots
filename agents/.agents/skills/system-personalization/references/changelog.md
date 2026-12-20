@@ -4,6 +4,12 @@ A dated log of all package changes, configurations, script modifications, and ha
 
 ## [2.49.0] - 2026-12-20
 ### Added
+- **Tablet PIN Unlock & Passwordless Boot Helper (`surface-go3`)** *(Device-Specific Setting)*:
+  - Installed `libpam_pwdfile` (`2.0-2`, Arch `extra`) for SHA-512 hashed PIN authentication via `/etc/cosmic-pin` (`root:root`, `0600`).
+  - Added interactive setup/management script `profiles/surface-go3/.local/bin/cosmic-tablet-pin` (symlinked to `~/.local/bin/cosmic-tablet-pin`) supporting `setup`, `--change-pin`, and `--disable`:
+    - Configures `/etc/pam.d/login` (backing up to `/etc/pam.d/login.bak`) with `pam_faillock.so preauth` + `pam_pwdfile.so pwdfile=/etc/cosmic-pin` (`sufficient`) before `system-local-login`, so COSMIC login/lock screens accept either the PIN or full password while `sudo`/`pkexec`/SSH still require the full password.
+    - Enables `cosmic-osk` (`always_shown` + `ime_activation`) for the `cosmic-greeter` user (`/var/lib/cosmic-greeter/.config/cosmic/com.system76.CosmicOSK/v1/`).
+    - Invokes `omarchy-setup-security-passwordless-login always` so LUKS unlocks silently at boot while preserving Omarchy's Limine/snapshot hooks.
 - **COSMIC Desktop Wayland Session (`surface-go3`)** *(Device-Specific Setting)*:
   - Installed the full `cosmic` package group (`1:1.12.0-1`, 30 group members / 49 packages total including `cosmic-session`, `cosmic-comp`, `cosmic-osk`, `cosmic-panel`, `cosmic-store`, `cosmic-terminal`, `cosmic-files`, `cosmic-viewer`, `cosmic-player`, `cosmic-text-editor`, `cosmic-monitor`, `cosmic-theme-bundles`, `cosmic-wallpapers`, and `xdg-desktop-portal-cosmic`) via `pkexec pacman -S --needed --noconfirm cosmic`.
   - Added `/usr/share/wayland-sessions/cosmic.desktop` (`Exec=/usr/bin/start-cosmic`), leaving `/etc/greetd/config.toml` and the modified `linux-omarchy` (`7.3.10-1-omarchy`) UKI/Surface Go 3 initcpio hooks intact.
@@ -13,7 +19,8 @@ A dated log of all package changes, configurations, script modifications, and ha
 - **COSMIC Top-Bar Tablet Controls — Auto-Rotate & Auto OSK (`surface-go3`)** *(Device-Specific Setting)*:
   - Added `profiles/surface-go3/.local/bin/cosmic-autorotate-tray` (symlinked to `~/.local/bin/cosmic-autorotate-tray`), user systemd unit `profiles/surface-go3/.config/systemd/user/cosmic-autorotate-tray.service` (symlinked to `~/.config/systemd/user/cosmic-autorotate-tray.service`, ordered after `com.system76.CosmicStatusNotifierWatcher.service`), and COSMIC-only autostart `profiles/surface-go3/.config/autostart/cosmic-autorotate-tray.desktop` (`OnlyShowIn=COSMIC;` → `systemctl --user start cosmic-autorotate-tray.service`).
   - Uses `AyatanaAppIndicator3` (`rotation-allowed-symbolic` / `rotation-locked-symbolic`) in COSMIC's top-bar Status Area with a unified menu: **Auto-Rotate** toggle (persisted in `~/.config/cosmic-autorotate/state.json`), manual orientation overrides, **Auto On-Screen Keyboard** toggle, live keyboard status, and a manual **Show / Hide Keyboard** trigger (`com.system76.CosmicOSK` D-Bus `Activate`).
-  - Watches `net.hadess.SensorProxy` over D-Bus → `cosmic-randr` (ANSI-stripped, preserving scale & refresh) for auto-rotation, and `GUdev` (`input` subsystem) for physical keyboards (`ID_INPUT_KEYBOARD=1` on USB/Bluetooth/etc.) to atomically toggle `~/.config/cosmic/com.system76.CosmicOSK/v1/ime_activation` (`false` when a physical keyboard is attached, `true` when detached; `always_shown` kept `false`).
+  - Watches `net.hadess.SensorProxy` over D-Bus → `cosmic-randr` (ANSI-stripped, preserving scale & refresh) for auto-rotation, `GUdev` (`input` subsystem) for physical keyboards (`045e:09b5` Surface Type Cover vs external USB/Bluetooth), and `SW_TABLET_MODE` on `Intel HID switches` (via `profiles/surface-go3/system/70-surface-go3-tablet-switch.rules` → `/etc/udev/rules.d/70-surface-go3-tablet-switch.rules`, `TAG+="uaccess"`) to atomically toggle `~/.config/cosmic/com.system76.CosmicOSK/v1/ime_activation` (`false` when an external keyboard or unfolded Type Cover is active, `true` when detached or folded back; `always_shown` kept `false`).
+  - Added COSMIC-only systemd user drop-in `profiles/surface-go3/.config/systemd/user/omarchy-fcitx5.service.d/no-cosmic.conf` (`ConditionEnvironment=!XDG_CURRENT_DESKTOP=COSMIC`) so `fcitx5` does not steal Wayland's `zwp_input_method_v2` slot from `cosmic-osk` inside COSMIC while remaining active in Hyprland.
 
 ### Changed
 - **Switched Display Manager to `cosmic-greeter` (`surface-go3`)** *(Device-Specific Setting)*:

@@ -2,6 +2,17 @@
 
 A dated log of all package changes, configurations, script modifications, and hardware upgrades.
 
+## [2.51.0] - 2026-12-20
+### Added
+- **Droidloom Native Wayland Android Runtime with Google Apps (`surface-go3`)** *(Device-Specific Setting)*:
+  - Added `/etc/pacman.d/droidloom.conf` (`[droidloom]`, `SigLevel = Never`, `https://denialwm.github.io/droidloom/x86_64` with GitHub Releases `CacheServer`) and appended `Include = /etc/pacman.d/droidloom.conf` to `/etc/pacman.conf` (backup at `/etc/pacman.conf.droidloom.bak`).
+  - Installed `droidloom-runtime` (`0.1.0-67`), `droidloom-image` (`0.1.0-67`), `droidloom-base` (`0.1.0-65`), `droidloom-gapps` (`4.9.20260513-65`), `android-tools` (`37.0.0.p1-1`), and `fmt` (`12.2.0-1`) via `pacman -S --needed`.
+  - Initialized Droidloom via `droidloomctl start` as user `user` (UID 1000): created `/etc/droidloom/{cell.json,runtime.env,package-state.json}`, `/etc/polkit-1/rules.d/49-droidloom.rules`, and `/var/lib/droidloom/users/1000/data`, enabled `droidloom.service` (user session autostart), and configured native Intel GPU (`i915`, `/dev/dri/renderD128` Mesa) rendering on top of `linux-omarchy`'s built-in `CONFIG_ANDROID_BINDER_IPC_RUST=y`.
+
+### Verification
+- `droidloomctl start` reported `Droidloom is running; Android is ready` with native Intel GPU Mesa rendering (`GPU forwarding is off`).
+- `droidloomctl applications` listed `Play Store` (`com.android.vending`), `Settings` (`com.android.settings`), and `Files` (`com.android.documentsui`), with 3 matching `droidloom-*.desktop` launchers generated in `~/.local/share/applications/` for COSMIC.
+
 ## [2.50.0] - 2026-12-20
 ### Added
 - **Per-Profile Core Stow Exclusions (`install.sh`, `profiles/surface-go3/.core-exclude`)** *(Device-Specific Setting + General Installer Support)*:

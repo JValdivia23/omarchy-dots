@@ -23,8 +23,9 @@ A dated log of all package changes, configurations, script modifications, and ha
   - Added COSMIC-only systemd user drop-in `profiles/surface-go3/.config/systemd/user/omarchy-fcitx5.service.d/no-cosmic.conf` (`ConditionEnvironment=!XDG_CURRENT_DESKTOP=COSMIC`) so `fcitx5` does not steal Wayland's `zwp_input_method_v2` slot from `cosmic-osk` inside COSMIC while remaining active in Hyprland.
 
 ### Changed
-- **Switched Display Manager to `cosmic-greeter` (`surface-go3`)** *(Device-Specific Setting)*:
+- **Switched Display Manager to `cosmic-greeter` & Set COSMIC as Default Session (`surface-go3`)** *(Device-Specific Setting)*:
   - Disabled `greetd.service` (Omarchy password-only splash greeter) and enabled `cosmic-greeter.service` + `cosmic-greeter-daemon.service` (`/etc/systemd/system/display-manager.service` → `cosmic-greeter.service`) to provide a Wayland session selector (COSMIC, Hyprland, Plasma, etc.) across reboots without modifying `/etc/greetd/config.toml`.
+  - Documented in `SKILL.md` and `SKILL.md.template` that **COSMIC** is intentionally kept as the default desktop session on `surface-go3` because tablet mode is desired (with Hyprland remaining selectable in `cosmic-greeter`).
 
 ### Removed
 - **Denial Wayland Compositor (`surface-go3`)** *(Device-Specific Setting)*:

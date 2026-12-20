@@ -79,6 +79,14 @@ Complete documentation of this machine's configuration and personalization. This
 
 ---
 
+## Device-Specific Session Preferences
+
+| Host / Profile | Default Session & Display Manager | Rationale & Guardrail |
+|----------------|-----------------------------------|-----------------------|
+| `surface-go3` | **COSMIC** (`cosmic.desktop`) via `cosmic-greeter.service` | **Tablet mode is desired** (auto-rotation, `SW_TABLET_MODE`-driven auto-OSK, PIN unlock, short-hold touch-to-click). Keep COSMIC as the default session on `surface-go3`; do not revert to `greetd`/Hyprland by default unless explicitly requested (Hyprland remains selectable in `cosmic-greeter`). |
+
+---
+
 ## Reference Files
 
 | File | Content |

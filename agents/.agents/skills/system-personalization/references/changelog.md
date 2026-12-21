@@ -2,6 +2,16 @@
 
 A dated log of all package changes, configurations, script modifications, and hardware upgrades.
 
+## [2.81.0] - 2026-12-21
+### Fixed
+- **MacBook Pro M4 Pro / Dota 2**: `profiles/macbook/.config/hypr/games-notch.lua` now swaps Left Command and Left Option with `hid_apple.swap_opt_cmd=2` while Dota is focused. This lets a single Command press show the minimap portraits, tower range and neutral spawn boxes. The hook defers swapping until both left modifiers are released and preserves the existing F-key preference.
+
+### Changed
+- `profiles/macbook/setup.sh` now provisions `/etc/tmpfiles.d/90-hid-apple-swap-opt-cmd.conf` for `root:wheel` access to the swap parameter, following the existing `fnmode` rule. Added `profiles/macbook/gotchas/04-macbook-dota2-command-alt.md` and updated the shortcut reference.
+
+### Verification
+- `bash -n`, `luac -p`, `hyprctl reload` and `hyprctl configerrors` passed. Verified `swap_opt_cmd` and `fnmode` changed from `0/3` to `2/2` in Dota and back to `0/3` on the desktop. XKB retained `omarchy:shift_caps_compose`. The user confirmed all three indicators with Left Command in Luna Hero Demo.
+
 ## [2.78.0] - 2026-12-21
 ### Fixed
 - **Unique Staged Wallpaper Filenames in `omarchy-aether` (`0.2.0-2`)** *(General User Setting / Universal)*:

@@ -19,6 +19,7 @@ The primary modifier key is **`SUPER`** (Windows / Command key).
 |----------|------------------|---------------------|
 | `SUPER` + `R` | Enter `resize` submap | **Universal**: Interactive window resize mode (see below; overridden on Surface Book to `surface-rotate`) |
 | `SUPER` + `ALT` + `K` | `~/.local/bin/hypr-toggle-altwin` | **Universal**: Toggle Alt / Super key swap (Mac vs PC layout) |
+| Left `⌘` / Left `⌥` in Dota 2 | `~/.config/hypr/games-notch.lua` | **MacBook**: Hold `⌘` for tower range, neutral camp outlines and minimap portraits. `⌥` acts as Super. The desktop layout returns on focus loss after releasing the keys. |
 | `SUPER` + `ALT` + `BACKSPACE` | `omarchy-hyprland-window-transparency-toggle` | **Universal**: Toggle window transparency / opacity |
 | `SUPER` + `/` | `omarchy monitor scale up` | **Universal**: Increase monitor scaling |
 | `SUPER` + `ALT` + `/` | `omarchy monitor scale down` | **Universal**: Decrease monitor scaling |

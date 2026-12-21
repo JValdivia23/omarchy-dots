@@ -69,25 +69,31 @@ AttrPalmSizeThreshold=1600'
     fi
 fi
 
-# Allow wheel group to toggle hid_apple fnmode live (used by games-notch.lua and macbook-fnmode-toggle)
-FNMODE_TMPFILES="/etc/tmpfiles.d/90-hid-apple-fnmode.conf"
-FNMODE_LINE='z /sys/module/hid_apple/parameters/fnmode 0664 root wheel -'
-if [ ! -f "$FNMODE_TMPFILES" ] || ! grep -qxF "$FNMODE_LINE" "$FNMODE_TMPFILES" 2>/dev/null; then
-    echo "--> Configuring systemd-tmpfiles permission for hid_apple fnmode..."
-    if (( EUID == 0 )); then
-        printf '%s\n' "$FNMODE_LINE" > "$FNMODE_TMPFILES"
-        chmod 0644 "$FNMODE_TMPFILES"
-        systemd-tmpfiles --create "$FNMODE_TMPFILES" || true
-    elif [ -t 0 ] || sudo -n true 2>/dev/null; then
-        printf '%s\n' "$FNMODE_LINE" | sudo tee "$FNMODE_TMPFILES" >/dev/null
-        sudo chmod 0644 "$FNMODE_TMPFILES"
-        sudo systemd-tmpfiles --create "$FNMODE_TMPFILES" || true
-    elif command -v pkexec &>/dev/null; then
-        cmd=(bash -c "printf '%s\n' '$FNMODE_LINE' > '$FNMODE_TMPFILES' && chmod 0644 '$FNMODE_TMPFILES' && systemd-tmpfiles --create '$FNMODE_TMPFILES'")
-        command -v omarchy-shell &>/dev/null && omarchy-shell -q omarchy.polkit expect "${cmd[*]}" "Allow toggling MacBook F-keys (hid_apple fnmode) without sudo" || true
-        pkexec "${cmd[@]}" || true
+# Let the focus hook change just these two Apple keyboard parameters without sudo.
+for parameter in fnmode swap_opt_cmd; do
+    rule_file="/etc/tmpfiles.d/90-hid-apple-${parameter//_/-}.conf"
+    rule="z /sys/module/hid_apple/parameters/$parameter 0664 root wheel -"
+    if [[ -e "$rule_file" ]]; then
+        grep -qxF "$rule" "$rule_file" || echo "Check the existing hid_apple rule in $rule_file" >&2
+        continue
     fi
-fi
+
+    echo "--> Configuring systemd-tmpfiles permission for hid_apple $parameter..."
+    cmd=(/usr/bin/bash -ec 'set -C
+        umask 022
+        printf "%s\n" "$1" > "$2"
+        systemd-tmpfiles --create "$2"' hid-apple "$rule" "$rule_file")
+    if (( EUID == 0 )); then
+        "${cmd[@]}"
+    elif [ -t 0 ]; then
+        sudo "${cmd[@]}"
+    elif command -v pkexec &>/dev/null; then
+        command -v omarchy-shell &>/dev/null && omarchy-shell -q omarchy.polkit expect "${cmd[*]}" "Allow the MacBook keyboard focus hook to change hid_apple $parameter" || true
+        pkexec "${cmd[@]}" || echo "Could not configure hid_apple $parameter" >&2
+    else
+        echo "No privilege prompt available for $rule_file" >&2
+    fi
+done
 
 # Ensure official Discord Phoenix (native ARM64 Rust client) is installed
 if [ ! -d "$HOME/.local/opt/discord-phoenix/bin" ]; then

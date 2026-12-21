@@ -10,18 +10,18 @@
 -- 2. Keep eDP-1 at its battery-friendly saved refresh rate (60Hz) for normal
 --    desktop use, automatically boost to 120Hz while any game is open on eDP-1,
 --    and restore the saved rate when the last game closes or moves off eDP-1.
--- 3. While Dota 2 has focus, flip hid_apple fnmode=2 (top row sends F1-F12) and
---    enable XKB altwin:swap_lalt_lwin (Left Command acts as Left Alt, Left
---    Option acts as Super without stuck modifiers). Switching away or quitting
---    Dota 2 immediately restores the user's base fnmode and normal kb_options.
+-- 3. While Dota 2 has focus, use hid_apple fnmode=2 (F1-F12) and swap_opt_cmd=2
+--    (left side only). This gives the minimap and the world overlays the same
+--    Alt key, including when the game reads physical key positions through SDL.
 
 local NOTCH_MONITOR = "eDP-1"
 local GAME_REFRESH_HZ = 120
 local FALLBACK_IDLE_HZ = 60
 local FNMODE_PATH = "/sys/module/hid_apple/parameters/fnmode"
+local SWAP_PATH = "/sys/module/hid_apple/parameters/swap_opt_cmd"
 local FNMODE_STATE_FILE = (os.getenv("XDG_STATE_HOME") or ((os.getenv("HOME") or "") .. "/.local/state"))
   .. "/macbook-fnmode-base"
-local DOTA_KB_OPT = "altwin:swap_lalt_lwin"
+local XKB_SWAP = "altwin:swap_lalt_lwin"
 
 -- Strip compositor overhead on game windows and keep display awake while focused
 -- (maximized/fullscreen:1 games may not satisfy idle_inhibit = "fullscreen").
@@ -74,16 +74,16 @@ local function base_fnmode()
   return "3"
 end
 
-local function write_fnmode(value)
-  if read_trimmed(FNMODE_PATH) == value then
-    return
+local function set_parameter(path, value)
+  if read_trimmed(path) == value then
+    return true
   end
-  local file = io.open(FNMODE_PATH, "w")
+  local file = io.open(path, "w")
   if not file then
-    return
+    return false
   end
-  file:write(value .. "\n")
-  file:close()
+  local written = file:write(value .. "\n")
+  return file:close() and written ~= nil
 end
 
 local function strip_kb_option(opts, target)
@@ -97,40 +97,35 @@ local function strip_kb_option(opts, target)
   return table.concat(kept, ",")
 end
 
-local function add_kb_option(opts, target)
-  local cleaned = strip_kb_option(opts, target)
-  if cleaned == "" then
-    return target
-  end
-  return cleaned .. "," .. target
-end
-
-local dota_kb_active = false
-local saved_kb_options = nil
+local swap_deferred = false
+local saved_kb_options
 
 local function sync_dota_keyboard(window)
-  local current_opts = hl.get_config("input.kb_options") or ""
+  local active = is_dota(window)
+  set_parameter(FNMODE_PATH, active and "2" or base_fnmode())
 
-  if is_dota(window) then
-    write_fnmode("2")
-    if not dota_kb_active then
-      saved_kb_options = strip_kb_option(current_opts, DOTA_KB_OPT)
-      dota_kb_active = true
-      local target_opts = add_kb_option(saved_kb_options, DOTA_KB_OPT)
-      if target_opts ~= current_opts then
-        hl.config({ input = { kb_options = target_opts } })
-      end
+  -- A workspace shortcut may still have a modifier down. Its release must
+  -- produce the same keycode as its press, even if the focus changed twice.
+  swap_deferred = hl.is_key_down("Super_L") or hl.is_key_down("Alt_L")
+  if swap_deferred then
+    return
+  end
+
+  if not set_parameter(SWAP_PATH, active and "2" or "0") then
+    return
+  end
+
+  -- Super+Alt+K can independently enable the desktop XKB swap. Suspend it
+  -- during the driver swap so the two mappings don't cancel each other out.
+  if active then
+    local opts = hl.get_config("input.kb_options") or ""
+    if opts:find(XKB_SWAP, 1, true) then
+      saved_kb_options = opts
+      hl.config({ input = { kb_options = strip_kb_option(opts, XKB_SWAP) } })
     end
-  else
-    write_fnmode(base_fnmode())
-    if dota_kb_active or current_opts:find(DOTA_KB_OPT, 1, true) then
-      local restore_opts = saved_kb_options ~= nil and saved_kb_options or strip_kb_option(current_opts, DOTA_KB_OPT)
-      dota_kb_active = false
-      saved_kb_options = nil
-      if restore_opts ~= current_opts then
-        hl.config({ input = { kb_options = restore_opts } })
-      end
-    end
+  elseif saved_kb_options then
+    hl.config({ input = { kb_options = saved_kb_options } })
+    saved_kb_options = nil
   end
 end
 
@@ -233,14 +228,29 @@ hl.on("window.active", function(window)
   sync_dota_keyboard(window)
 end)
 
+hl.on("input.keyboard.key", function(keycode, _, state)
+  -- XKB keycodes for left Alt and left Super. Recheck the current window
+  -- after Hyprland has processed the release.
+  if swap_deferred and state == 0 and (keycode == 64 or keycode == 133) then
+    schedule_sync(10)
+  end
+end)
+
+hl.on("workspace.active", function()
+  schedule_sync(30) -- also covers switching to an empty workspace
+end)
+
 hl.on("window.destroy", function(window)
-  if is_game(window) or boosted or dota_kb_active then
+  if is_game(window) or boosted or is_dota(window) then
     schedule_sync(60)
   end
 end)
 
 hl.on("config.reloaded", function()
-  dota_kb_active = false
-  saved_kb_options = nil
   schedule_sync(80)
+end)
+
+hl.on("hyprland.shutdown", function()
+  set_parameter(SWAP_PATH, "0")
+  set_parameter(FNMODE_PATH, base_fnmode())
 end)

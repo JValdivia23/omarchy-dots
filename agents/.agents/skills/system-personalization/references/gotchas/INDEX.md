@@ -44,6 +44,7 @@ Hardware-specific workarounds live inside each profile directory under `profiles
 |-----------|-------|----------|-----------------|----------|
 | [`01-macbook-arm64-steam-fex-and-dota2.md`](../../../../../../profiles/macbook/gotchas/01-macbook-arm64-steam-fex-and-dota2.md) | ARM64 Steam (`omarchy-steam-fex`) Missing `sdk64`/`sdk32` & Dota 2 Honeykrisp Shadow Artifacts | Hardware / System / Display | MacBook Pro M4 Pro (`macbook`) | Warning |
 | [`02-macbook-arm64-discord-phoenix-channel.md`](../../../../../../profiles/macbook/gotchas/02-macbook-arm64-discord-phoenix-channel.md) | ARM64 Discord Phoenix Channel Manifests & Native Packaging | System | MacBook Pro M4 Pro (`macbook`) | Info |
+| [`04-macbook-dota2-command-alt.md`](../../../../../../profiles/macbook/gotchas/04-macbook-dota2-command-alt.md) | Dota 2: Left Command misses tower range and neutral camp outlines | Input / Hyprland | MacBook Pro M4 Pro (`macbook`) | Warning |
 | [`01-z890-refind-dual-boot.md`](../../../../../../profiles/desktop/gotchas/01-z890-refind-dual-boot.md) | rEFInd tool icons and duplicate Windows boot entries | System | Gigabyte Z890 (`desktop`) | Info |
 | [`01-xps-13-display-and-input.md`](01-xps-13-display-and-input.md) | Dell XPS 13 (DX13260) Display Scaling & Touchpad Configuration | Display / Input | Dell XPS 13 (`xps`) | Info |
 | [`02-rclone-onedrive-business-drive-selection.md`](02-rclone-onedrive-business-drive-selection.md) | Rclone OneDrive Business/Education Missing Files (Drive Selection Gotcha) | System / Network | Dell XPS 13 (`xps`) | Warning |

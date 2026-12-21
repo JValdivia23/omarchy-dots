@@ -32,6 +32,7 @@ These gotchas represent core operating guardrails across all installations runni
 | [`20-omarchy-ssh-connecttimeout-proxyjump.md`](20-omarchy-ssh-connecttimeout-proxyjump.md) | Omarchy System `ConnectTimeout 10` Breaks Interactive SSH `ProxyJump` | System / Network | Universal (Omarchy) | Warning |
 | [`21-omarchy-plugin-shell-config-fallback.md`](21-omarchy-plugin-shell-config-fallback.md) | Omarchy `PluginShellApi` Does Not Expose `shell.json` `plugins[]` Settings | System | Universal (Omarchy) | Warning |
 | [`22-logitech-g903-hires-scroll-xwayland.md`](22-logitech-g903-hires-scroll-xwayland.md) | Logitech G903 LIGHTSPEED Scroll Wheel Broken in XWayland / Wayland (`REL_WHEEL_HI_RES`) | Input / Wayland / Hyprland | Universal (Logitech G903 LS) | Warning |
+| [`23-omarchy-background-reused-symlink-cache.md`](23-omarchy-background-reused-symlink-cache.md) | Reused Background Symlink Path Snaps Back to Cached Wallpaper | Display | Universal | Warning |
 
 ---
 

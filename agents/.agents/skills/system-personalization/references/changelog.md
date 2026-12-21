@@ -2,6 +2,23 @@
 
 A dated log of all package changes, configurations, script modifications, and hardware upgrades.
 
+## [2.78.0] - 2026-12-21
+### Fixed
+- **Unique Staged Wallpaper Filenames in `omarchy-aether` (`0.2.0-2`)** *(General User Setting / Universal)*:
+  - Updated `~/Projects/omarchy-aether/src/themeinstaller.cpp` (`ThemeInstaller::stage`) to name staged wallpaper entries `backgrounds/current-<sha256-12>.<ext>` (keyed by canonical path, size, and mtime ms) instead of reusing `backgrounds/current.<ext>`.
+  - Works around Omarchy `4.6.0`'s `/usr/share/omarchy/shell/plugins/background/Background.qml` skipping `requestNativeSize()` / `seenPathSignatures` re-probing when a theme switch reuses the active background path, which caused same-extension wallpaper switches to snap back to the old `QQuickPixmapCache` image after the wipe transition.
+  - Updated `stagingPreservesAnImageFromTheDirectoryBeingReplaced()` and added `stagingGivesDifferentWallpapersDistinctNames()` in `~/Projects/omarchy-aether/tests/aether_tests.cpp`.
+  - Bumped `pkgrel` to `2` in `~/Projects/omarchy-aether/pkgbuild/PKGBUILD`, rebuilt `omarchy-aether-0.2.0-2-aarch64.pkg.tar.xz` with `makepkg -f`, and upgraded the installed package via `pkexec pacman -U`.
+
+### Added
+- Documented the bug and fix in `references/gotchas/23-omarchy-background-reused-symlink-cache.md` and indexed it in `references/gotchas/INDEX.md`.
+
+### Verification
+- `~/Projects/omarchy-aether/bin/test` passed (`Totals: 44 passed, 0 failed, 0 skipped, 0 blacklisted, 2836ms`).
+- `makepkg -f` built `omarchy-aether-0.2.0-2-aarch64.pkg.tar.xz` cleanly.
+- `pacman -Q omarchy-aether` reported `omarchy-aether 0.2.0-2`.
+- Left active theme and wallpaper untouched per user choice.
+
 ## [2.76.0] - 2026-12-21
 ### Changed
 - **Compact `SUPER + O` Pop-Out Window Size (`core/.config/hypr/bindings-common.lua`)** *(General User Setting)*:

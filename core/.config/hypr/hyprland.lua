@@ -15,7 +15,16 @@ hl.config({
   input = {
     repeat_rate = 12,   -- macOS factory default (~11-12 Hz, KeyRepeat = 6)
     repeat_delay = 375, -- macOS factory default (~375 ms, InitialKeyRepeat = 25)
+    -- Force discrete scroll wheel click emulation globally for XWayland games (fixes G903 hi-res scroll in Dota 2)
+    emulate_discrete_scroll = 2,
   },
+})
+
+-- Logitech G903 LIGHTSPEED per-device scroll rule (portable USB peripheral)
+hl.device({
+  name = "logitech-g903-ls-1",
+  scroll_factor = 1.0,
+  natural_scroll = false,
 })
 
 -- Inhibit idle (screensaver & sleep) when any window is fullscreen (e.g. YouTube, Netflix, media players, games)

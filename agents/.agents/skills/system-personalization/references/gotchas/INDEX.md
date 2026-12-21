@@ -30,6 +30,8 @@ These gotchas represent core operating guardrails across all installations runni
 | [`18-spotify-soloist-login-before-wifi.md`](18-spotify-soloist-login-before-wifi.md) | Spotify Soloist Can Attempt Login Before Wi-Fi Connects | System / Network | Linux with Soloist | Warning |
 | [`19-edgepad-palm-rejection-and-internal-integration.md`](19-edgepad-palm-rejection-and-internal-integration.md) | EdgePad Virtual Touchpad Palm Rejection & Internal Integration | Input / System | Universal (Laptops) | Warning |
 | [`20-omarchy-ssh-connecttimeout-proxyjump.md`](20-omarchy-ssh-connecttimeout-proxyjump.md) | Omarchy System `ConnectTimeout 10` Breaks Interactive SSH `ProxyJump` | System / Network | Universal (Omarchy) | Warning |
+| [`21-omarchy-plugin-shell-config-fallback.md`](21-omarchy-plugin-shell-config-fallback.md) | Omarchy `PluginShellApi` Does Not Expose `shell.json` `plugins[]` Settings | System | Universal (Omarchy) | Warning |
+| [`22-logitech-g903-hires-scroll-xwayland.md`](22-logitech-g903-hires-scroll-xwayland.md) | Logitech G903 LIGHTSPEED Scroll Wheel Broken in XWayland / Wayland (`REL_WHEEL_HI_RES`) | Input / Wayland / Hyprland | Universal (Logitech G903 LS) | Warning |
 
 ---
 

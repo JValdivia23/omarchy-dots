@@ -1005,6 +1005,37 @@ SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="edgepad virtual touchpad", E
         fi
     fi
 
+    # 4b. Disable hi-res scroll wheel quirks for Logitech G903 LIGHTSPEED (fixes XWayland scroll in Dota 2)
+    LIBINPUT_QUIRKS="/etc/libinput/local-overrides.quirks"
+    if [ ! -f "$LIBINPUT_QUIRKS" ] || ! grep -q "Logitech G903 Wireless Vendor/Product" "$LIBINPUT_QUIRKS" 2>/dev/null; then
+        echo "--> Configuring libinput quirk to disable REL_WHEEL_HI_RES on Logitech G903 LS..."
+        G903_QUIRKS_BLOCK='
+# Logitech G903 Lightspeed — disable hi-res scroll wheel
+# Hi-res scroll events (REL_WHEEL_HI_RES) break scroll in XWayland games (Dota 2)
+# This forces traditional REL_WHEEL events that games understand
+[Logitech G903 Lightspeed]
+MatchName=*G903*
+AttrEventCode=-REL_WHEEL_HI_RES;-REL_HWHEEL_HI_RES;
+
+[Logitech G903 LS]
+MatchName=*G903*LS*
+AttrEventCode=-REL_WHEEL_HI_RES;-REL_HWHEEL_HI_RES;
+
+[Logitech G903 LS Wireless Receiver]
+MatchName=*g903*
+AttrEventCode=-REL_WHEEL_HI_RES;-REL_HWHEEL_HI_RES;
+
+[Logitech G903 Wireless Vendor/Product]
+MatchVendor=0x046D
+MatchProduct=0x4087
+AttrEventCode=-REL_WHEEL_HI_RES;-REL_HWHEEL_HI_RES;'
+        if [ "$DRY_RUN" = true ]; then
+            echo "    [dry-run] Would append Logitech G903 LS hi-res scroll quirk to $LIBINPUT_QUIRKS"
+        else
+            run_elevated bash -c "mkdir -p /etc/libinput && printf '%s\n' '$G903_QUIRKS_BLOCK' >> '$LIBINPUT_QUIRKS' && udevadm control --reload" || true
+        fi
+    fi
+
     # 5. Enable user systemd services and daemons (edgepad, Surface Aether cycler)
     if command -v systemctl &>/dev/null; then
         if [ -f "$HOME/.config/systemd/user/edgepad.service" ]; then

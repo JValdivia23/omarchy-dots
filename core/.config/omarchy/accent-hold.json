@@ -1,0 +1,29 @@
+{
+  "holdDelay": 0,
+  "position": "screen",
+  "excludeTags": ["game"],
+  "excludeClasses": [
+    "^steam_app_%d+$",
+    "^steam_proton$",
+    "^dota2$",
+    "^com%.mojang%.minecraft",
+    "^Minecraft",
+    "^com%.libretro%.RetroArch$",
+    "^chrome%-127%.0%.0%.1__game%-vibes%-Default$",
+    "^chrome%-_.*_Games_vibes_index%.html%-Default$"
+  ],
+  "autoCommitSingle": true,
+  "accents": {
+    "a": "á",
+    "c": "",
+    "e": "é",
+    "i": "í",
+    "l": "",
+    "n": "ñ",
+    "o": "ó",
+    "s": "",
+    "u": "ú",
+    "y": "",
+    "z": ""
+  }
+}

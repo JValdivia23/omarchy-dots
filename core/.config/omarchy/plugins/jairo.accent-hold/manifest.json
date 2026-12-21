@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "jairo.accent-hold",
+  "name": "Accent Hold (Spanish & Game-Safe)",
+  "version": "0.1.7",
+  "author": "n1c01a5 (forked by jairo)",
+  "license": "MIT",
+  "description": "macOS-style press and hold for accented characters with game-tag exclusions and automatic single-variant commit on release",
+  "kinds": [
+    "service"
+  ],
+  "entryPoints": {
+    "service": "Service.qml"
+  }
+}

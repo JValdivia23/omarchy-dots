@@ -18,24 +18,24 @@
       ],
       "centerEnd": [
         {
+          "id": "omarchy.elsewhen",
           "cities": [
             {
               "name": "Mountain",
               "zone": "US/Mountain"
             },
             {
-              "name": "Sao Paulo",
-              "zone": "America/Sao_Paulo"
-            },
-            {
+              "name": "Lima",
+              "zone": "America/Lima",
               "lat": -12.04318,
               "lon": -77.02824,
-              "name": "Lima",
-              "region": "Lima Province, PE",
-              "zone": "America/Lima"
+              "region": "Lima Province, PE"
+            },
+            {
+              "name": "Sao Paulo",
+              "zone": "America/Sao_Paulo"
             }
-          ],
-          "id": "omarchy.elsewhen"
+          ]
         },
         {
           "id": "omarchy.weather"
@@ -143,7 +143,7 @@
       "soloistReceiver": "On"
     },
     {
-      "id": "io.github.n1c01a5.accent-hold"
+      "id": "jairo.accent-hold"
     }
   ],
   "version": 1

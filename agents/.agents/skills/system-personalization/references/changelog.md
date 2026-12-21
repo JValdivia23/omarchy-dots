@@ -2,6 +2,51 @@
 
 A dated log of all package changes, configurations, script modifications, and hardware upgrades.
 
+## [2.75.0] - 2026-12-21
+### Added
+- **Multi-Layout Keyboard (`us` ↔ `latam`) (`core/.config/omarchy/keyboard-layouts`)** *(General User Setting)*:
+  - Added `core/.config/omarchy/keyboard-layouts` (`XKBLAYOUT=us,latam`, `XKBVARIANT=,`, symlinked to `~/.config/omarchy/keyboard-layouts`) so Omarchy's native `keyboard.lua` loads English (US) first (preserving Latin keybindings) with Spanish (Latin American) as the secondary layout, switchable via `omarchy-input-method cycle` (`SUPER + I`) and visible in the bar's `omarchy.keyboard-layout` widget.
+- **macOS-Style `Fn` (Globe) Tap to Switch Input Language (`profiles/macbook/.config/hypr/fn-language.lua`)** *(Device-specific: MacBook Pro M4 Pro)*:
+  - Added `profiles/macbook/.config/hypr/fn-language.lua` (symlinked to `~/.config/hypr/fn-language.lua` and loaded via `pcall(require, "hypr.fn-language")` from `profiles/macbook/.config/hypr/input.lua`).
+  - Listens on Hyprland `input.keyboard.key` for Apple MTP `KEY_FN` (XKB keycode `472`), deduplicating duplicate press/release events forwarded by `hl-virtual-keyboard-fcitx5` (`fn_down` guard + 180 ms reusable repeat-timer cooldown), cancelling on any chorded key/modifier or hold > 450 ms (preserving `Fn+F1–F12`, `Fn+BackSpace`, and `Fn+Arrows`), and skipping `"game"`-tagged windows.
+
+### Verification
+- Live `input.keyboard.key` probe confirmed `Apple MTP keyboard` delivers `keycode=472` (`state=1`/`state=0`) directly to Hyprland alongside duplicate `fcitx5` forwarded events.
+- `luac -p` passed on `fn-language.lua` and `input.lua`; `hyprctl reload` returned `ok` with zero `hyprctl configerrors`.
+- `hyprctl getoption input:kb_layout` reported `us,latam` (`kb_variant`: `,`); `omarchy-input-method cycle` toggled `apple-mtp-keyboard` cleanly between `English (US)` (index 0) and `Spanish (Latin American)` (index 1) and back.
+- Verified `_G.__macbook_fn_language` loaded cleanly and reusable timer callbacks fire and re-arm across multiple cycles.
+
+## [2.74.0] - 2026-12-21
+### Added
+- **Game-Safe Spanish Auto-Commit Accent Hold (`core/.config/omarchy/plugins/jairo.accent-hold/`, `core/.config/omarchy/accent-hold.json`)** *(General User Setting)*:
+  - Forked `io.github.n1c01a5.accent-hold` (`v0.1.6`, MIT) into `core/.config/omarchy/plugins/jairo.accent-hold/` (`v0.1.7`, synced as real files to `~/.config/omarchy/plugins/jairo.accent-hold/`) leaving the upstream plugin repo clean and untouched.
+  - Added `excludeTags` support in `Accents.js` and `hypr/accent-hold.lua` (checking `o.has_tag` with trailing-`*` fallback on `window.tags`) so Omarchy's `"game"` tag disables accent hold in all games — including native Linux Steam games like Dota 2 and maximized (`fullscreen = 1`) notch-safe windows on MacBook `eDP-1`.
+  - Added `autoCommitSingle` and `accent-hold-release>>` key-release signaling (`state == 0` guard ignoring `state == 2` repeats) across `hypr/accent-hold.lua`, `Accents.js`, `Service.qml`, `AccentPopup.qml`, and `AccentRow.qml`: holding a single-variant letter briefly takes focus to stop `fcitx5` repeat, displays a compact badge without a number label, resolves Caps Lock case without racing early releases, and automatically replaces the letter on release via `wtype -k BackSpace -- <char>`.
+  - Added `core/.config/omarchy/accent-hold.json` (symlinked to `~/.config/omarchy/accent-hold.json`) restricting binds strictly to Spanish accents (`a: á`, `e: é`, `i: í`, `n: ñ`, `o: ó`, `u: ú`; `c/l/s/y/z` disabled for normal repeat/gaming), with `autoCommitSingle: true`, `excludeTags: ["game"]`, and `excludeClasses` covering Proton/Steam/Dota 2/Minecraft/RetroArch/Game Vibes.
+
+### Changed
+- Switched active plugin in `core/.config/omarchy/shell.json` from `io.github.n1c01a5.accent-hold` to `jairo.accent-hold` and replaced the upstream install block in `profiles/macbook/setup.sh` with a comment noting `jairo.accent-hold` is synced from `core/.config/omarchy/plugins/`.
+
+### Verification
+- `node --test ~/.config/omarchy/plugins/jairo.accent-hold/tests/` passed (14/14).
+- `luac -p` and `omarchy plugin validate ~/.config/omarchy/plugins/jairo.accent-hold` passed; `python3 -m json.tool` passed on `accent-hold.json` and `shell.json`; `bash -n ~/dotfiles/profiles/macbook/setup.sh` passed.
+- `omarchy restart shell` and `hyprctl reload` loaded cleanly with zero `hyprctl configerrors` and zero QML errors in `journalctl --user`; `omarchy plugin list` confirmed `jairo.accent-hold` enabled and `io.github.n1c01a5.accent-hold` disabled; `hyprctl binds -j` confirmed only `a, e, i, n, o, u` bound.
+- Verified live `__accent_hold_config` exclusion logic inside Hyprland Lua: `dota2`, `steam_app_570`, and a `"game*"`-tagged native window all evaluated `true` (excluded); `foot` evaluated `false`.
+
+## [2.73.0] - 2026-12-20
+### Added
+- **Universal Logitech G903 LIGHTSPEED Hi-Res Scroll Wheel Fix (`core/`, `install.sh`)** *(General User / Portable Peripheral)*:
+  - Ported the two-layer fix from `JValdivia23/hyprland-dots` (`profiles/desktop/gotchas/desktop-amd-gaming.md`, Section 4):
+    - Added `emulate_discrete_scroll = 2` under `input` and `hl.device({ name = "logitech-g903-ls-1", scroll_factor = 1.0, natural_scroll = false })` in `core/.config/hypr/hyprland.lua` (keeps laptop touchpad `natural_scroll` and `scroll_factor` untouched).
+    - Appended the G903 `AttrEventCode=-REL_WHEEL_HI_RES;-REL_HWHEEL_HI_RES;` quirk blocks (`046D:4087` / `*G903*`) to `/etc/libinput/local-overrides.quirks` (preserving `[EdgePad Virtual Touchpad (Apple MTP)]`), reloaded `udevadm`, re-enumerated USB `1-1` (`046d:c539`), and added the idempotent append step to `install.sh` (Step 4b).
+    - Documented the fix in `references/gotchas/22-logitech-g903-hires-scroll-xwayland.md` and indexed it in `references/gotchas/INDEX.md`.
+
+### Verification
+- `bash -n ~/dotfiles/install.sh` passed.
+- `hyprctl reload` returned `ok` and `hyprctl configerrors` was empty; `hyprctl getoption input:emulate_discrete_scroll` reported `int: 2` (`set: true`).
+- `hyprctl devices` showed `logitech-g903-ls-1` re-attached with `scroll factor: 1.00`, while `apple-mtp-multi-touch` and `edgepad-virtual-touchpad` stayed unchanged (`scroll factor: -1.00`).
+- Verified `/etc/libinput/local-overrides.quirks` preserved the EdgePad block and appended all 4 G903 sections cleanly with zero quirk warnings in `journalctl`.
+
 ## [2.72.0] - 2026-12-19
 ### Added
 - **Omacast `Close Gaming` Command & Automatic `Friends List` Recovery (`profiles/macbook/`)** *(Device-specific: MacBook Pro M4 Pro)*:
@@ -39,15 +84,15 @@ A dated log of all package changes, configurations, script modifications, and ha
 
 ## [2.69.0] - 2026-12-19
 ### Fixed
-- **Quick Spotify Legacy `librespot` Fallback, Omarchy `plugins[]` Settings Lookup & Soloist Auto-Start (`JValdivia23/Quick-Spotify` `9f5bd60`..`0d2e3d2`)** *(General User Setting)*:
+- **Quick Spotify Legacy `librespot` Fallback, Omarchy `plugins[]` Settings Lookup, Soloist Auto-Start & `uris` Playback Context (`JValdivia23/Quick-Spotify` `9f5bd60`..`e625d70`)** *(General User Setting)*:
   - Stopped `omarchy-spotify.service` (legacy `librespot`, which fails with `error audio key 0 1` and kills Soloist via systemd `Conflicts=`) and restarted `quick-spotify-soloist.service`.
   - Fixed `quickshell.spotify` (`manifest.json`, `Service.qml`, `Panel.qml`, `standalone/shell.qml`, `tests/integration/AppSmoke.qml`) to default `builtInReceiver` to `"Off"`, read `plugins[]` settings from `~/.config/omarchy/shell.json` via `FileView` when Omarchy's `PluginShellApi` hides `shellConfig`, route `startEngine()` and the Devices popup controls to Soloist instead of legacy `librespot`, auto-start/activate Soloist whenever Quick Spotify opens, and fix undefined `root.soloistManager` `TypeError`s in `soloistDiscoveryTimer` and `dispatchPendingPlayback`.
-  - Restarted `omarchy-shell` (`omarchy restart shell`) so the cached plugin code reloaded into the live shell session.
+  - Fixed Soloist silently ignoring `uris: [...]` playback commands (`backend/src/spotify/player.rs`, `Api.js`, `Panel.qml`, `tests/tst_api.qml`): anchored `play_command` `context.uri`/`context.url` to the target track URI instead of `""`, passed Spotify's native Liked Songs collection context (`spotify:user:<id>:collection` with `offset: { uri }`), and rebuilt/installed `~/.local/lib/omarchy-spotify/omarchy-spotify-backend`.
   - Documented the Omarchy `PluginShellApi` `plugins[]` gotcha in `references/gotchas/21-omarchy-plugin-shell-config-fallback.md` and indexed it in `references/gotchas/INDEX.md`.
 
 ### Verification
-- Passed `omarchy plugin validate`, `standalone/validate-manifest.sh`, `qmllint`, `qmltestrunner` (191/191), Python tests (25/25), `tests/test-scripts.sh`, and `scripts/test-quickshell.sh` (5/5 integration suites).
-- Confirmed restarted `omarchy-shell` loaded `quickshell.spotify` with zero `TypeError`/`ReferenceError` logs, `quick-spotify-soloist.service` is `active` (`logged in: yes`, `active device: yes`), and `omarchy-spotify.service` is `inactive`.
+- Passed full CI suite `scripts/test.sh`: Rust `fmt --check`, `cargo test` (79/79), `cargo clippy -D warnings`, `omarchy plugin validate`, `standalone/validate-manifest.sh`, `qmllint`, `qmltestrunner` (191/191), Python tests (25/25), `tests/test-scripts.sh`, and `scripts/test-quickshell.sh` (5/5).
+- Live-tested both Liked Songs (`context_uri: spotify:user:<id>:collection` + `offset.uri`) and `uris: [...]` playback against running `quick-spotify-soloist.service`: both immediately started audio playback (`status: "playing"`).
 
 ## [2.68.0] - 2026-12-19
 ### Added

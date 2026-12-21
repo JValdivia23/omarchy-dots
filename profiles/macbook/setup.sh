@@ -23,11 +23,7 @@ if [ ! -d "$HOME/.config/omarchy/plugins/typecraft.omacast" ]; then
     fi
 fi
 
-# Ensure macOS-style press-and-hold accent picker plugin is installed and enabled
-if [ ! -d "$HOME/.config/omarchy/plugins/io.github.n1c01a5.accent-hold" ]; then
-    echo "--> Installing accent-hold plugin..."
-    omarchy plugin add https://github.com/n1c01a5/omarchy-accent-hold --enable --yes || true
-fi
+# Note: accent hold is provided by dotfiles core plugin jairo.accent-hold (Spanish auto-commit + game-tag exclusion).
 
 # Ensure Quick-Spotify plugin is installed and enabled
 if [ ! -d "$HOME/.config/omarchy/plugins/quickshell.spotify" ]; then

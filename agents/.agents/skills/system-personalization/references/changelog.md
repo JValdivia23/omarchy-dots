@@ -35,6 +35,23 @@ A dated log of all package changes, configurations, script modifications, and ha
 ### Verification
 - `bash -n`, `luac -p`, `hyprctl reload` and `hyprctl configerrors` passed. Verified `swap_opt_cmd` and `fnmode` changed from `0/3` to `2/2` in Dota and back to `0/3` on the desktop. XKB retained `omarchy:shift_caps_compose`. The user confirmed all three indicators with Left Command in Luna Hero Demo.
 
+## [2.80.0] - 2026-12-21
+### Added
+- **MacBook Pro M4 Pro / Arch Linux ARM:** Created a private `GE-Proton11-19-aarch64-16k` runner and a checksum-guarded build helper, `medianxl-16k.py`, in `~/Games/.runners/`. The Steam copy of GE-Proton is unchanged. Documented the fix in `profiles/macbook/gotchas/03-macbook-arm64-fex-16k-windows-games.md`.
+
+### Changed
+- Pointed the installed `~/Games/{MedianXL,NFSMW}/launch.sh` scripts at the private runner. Both still use native `umu-run` and separate prefixes. NFSMW now defaults to `FEX_SMCCHECKS=full` and `PROTON_CPU_TOPOLOGY=1:6` for race loading.
+- Backed up both launchers, prefixes, Median XL's original `glide3x.dll` and the NFSMW Widescreen Fix settings in `~/.local/state/omarchy/agent-backups/20261221-130006.qo567w2r/`.
+
+### Fixed
+- Matched FEX's call/return stack guards to this kernel's 16 KiB pages. This restored the Median XL menu and resolved a stack overflow in NFSMW.
+- Updated Median XL's D2GL shutdown code to return from DLL detach and bound the GPU semaphore waits. Kept `-3dfx -fullscreen true`.
+- Set `HudWidescreenMode = 0` in NFSMW's `scripts/NFSMostWanted.WidescreenFix.ini` to keep the race display inside the 3456×2234 screen.
+
+### Verification
+- Both installed games exited with status 0. Median XL displayed both restored characters and accepted mouse input. A copy of Fall loaded into town, moved, saved and reloaded. The original save checksums stayed identical. The copied character logged a nonfatal `InvalidIdException` on load.
+- NFSMW loaded Quick Race at 3456×2234 without creating a profile. Verified keyboard input, the map, speedometer and standings. Both games produced nonzero stereo audio in PipeWire; speaker quality and gamepad controls remain untested.
+
 ## [2.78.0] - 2026-12-21
 ### Fixed
 - **Unique Staged Wallpaper Filenames in `omarchy-aether` (`0.2.0-2`)** *(General User Setting / Universal)*:

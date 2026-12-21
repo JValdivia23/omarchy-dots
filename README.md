@@ -45,10 +45,11 @@ This repository is built around a **3-Tier Architecture** that cleanly isolates 
 
 ### 4. Touchpad Edge Gestures (`edgepad`)
 Integrated as a core utility across laptops, turning the physical boundaries of the touchpad into discrete sliders and action triggers:
-- **Right Edge**: Master Volume slider (+/-2% per step via `omarchy-audio-output-volume` with native OSD; single tap toggles audio mute).
+- **Right Edge**: Master Volume slider (+/-2% per step via `omarchy-audio-output-volume` with native OSD).
 - **Left Edge**: Screen Brightness slider (+/-5% per step via `omarchy-brightness-display` with native OSD).
 - **Top & Bottom Edges**: Kept as passthrough to avoid accidental triggers while resting fingers or thumb-clicking.
-- **Ultra-lightweight**: Operates as a background systemd user service consuming only ~800 KB of RAM and 0% idle CPU with zero wakeup overhead.
+- **Direction**: Slide vertically within the outer 5 mm. Vertical travel must be at least twice the horizontal travel to activate. Moving inward or leaving the strip hands that finger to the pointer until lift.
+- **Installation**: The [build script](core/.local/share/edgepad/build.sh) uses Cargo and a pinned EdgePad revision on both x86-64 and ARM. It applies the palm and slider patches in a temporary directory and runs the regression tests. If EdgePad was already running, lift all fingers and run `systemctl --user restart edgepad.service` to load the new binary.
 
 ### 5. Self-Improving System Personalization Skill
 Located in `agents/.agents/skills/system-personalization/` and symlinked directly to `~/.agents/`:

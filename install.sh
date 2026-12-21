@@ -677,55 +677,21 @@ if [ "$DO_STOW" = true ]; then
                  "$HOME/.agents/skills/system-personalization"
     fi
 
-    # Ensure edgepad binary is present and matches host architecture for core touchpad gestures
-    HOST_ARCH="$(uname -m)"
-    EDGEPAD_BIN="$DOTFILES_DIR/core/.local/bin/edgepad"
-    EDGEPAD_NEEDS_INSTALL=false
-    if [ ! -x "$EDGEPAD_BIN" ]; then
-        EDGEPAD_NEEDS_INSTALL=true
-    elif command -v file &>/dev/null; then
-        edgepad_file_info="$(file -b "$EDGEPAD_BIN" 2>/dev/null || true)"
-        if [ "$HOST_ARCH" = "aarch64" ] && [[ "$edgepad_file_info" != *"ARM aarch64"* ]]; then
-            EDGEPAD_NEEDS_INSTALL=true
-        elif [ "$HOST_ARCH" = "x86_64" ] && [[ "$edgepad_file_info" != *"x86-64"* ]]; then
-            EDGEPAD_NEEDS_INSTALL=true
-        fi
-    fi
-
-    if [ "$EDGEPAD_NEEDS_INSTALL" = true ]; then
-        mkdir -p "$DOTFILES_DIR/core/.local/bin"
-        if [ "$HOST_ARCH" = "x86_64" ]; then
-            echo "--> Downloading edgepad binary (x86_64) from GitHub Releases..."
-            if [ "$DRY_RUN" = false ]; then
-                curl -fsSL https://github.com/assembledev/edgepad/releases/latest/download/edgepad-x86_64-unknown-linux-musl -o "$EDGEPAD_BIN"
-                chmod +x "$EDGEPAD_BIN"
-            else
-                echo "    [dry-run] Would download edgepad x86_64 binary to core/.local/bin/edgepad"
-            fi
+    # Stock releases lack the palm geometry and side-slider changes.
+    EDGEPAD_BUILD="$DOTFILES_DIR/core/.local/share/edgepad/build.sh"
+    if ! bash "$EDGEPAD_BUILD" --check; then
+        if [ "$DRY_RUN" = true ]; then
+            echo "    [dry-run] Would build and test patched EdgePad for $(uname -m)"
         else
-            echo "--> Building edgepad from source for $HOST_ARCH (no prebuilt release binary)..."
-            if [ "$DRY_RUN" = false ]; then
-                if ! command -v cargo &>/dev/null; then
-                    echo "    Installing rust toolchain to compile edgepad..."
-                    run_elevated pacman -S --needed --noconfirm rust || true
-                fi
-                if command -v cargo &>/dev/null; then
-                    EDGEPAD_SRC="${EDGEPAD_SRC_DIR:-$HOME/Projects/edgepad}"
-                    if [ ! -d "$EDGEPAD_SRC/.git" ]; then
-                        mkdir -p "$(dirname "$EDGEPAD_SRC")"
-                        git clone --depth 1 https://github.com/assembledev/edgepad.git "$EDGEPAD_SRC" || true
-                    fi
-                    if [ -f "$EDGEPAD_SRC/Cargo.toml" ]; then
-                        (cd "$EDGEPAD_SRC" && cargo build --release) && \
-                            cp "$EDGEPAD_SRC/target/release/edgepad" "$EDGEPAD_BIN" && \
-                            chmod +x "$EDGEPAD_BIN" || \
-                            echo "    Warning: Failed to build edgepad from source for $HOST_ARCH" >&2
-                    fi
-                else
-                    echo "    Warning: cargo not available; skipping edgepad build on $HOST_ARCH" >&2
-                fi
+            if ! command -v cargo &>/dev/null && [ "$DO_PACKAGES" = true ]; then
+                echo "--> Installing Rust to compile EdgePad..."
+                run_elevated pacman -S --needed --noconfirm rust || true
+            fi
+            if command -v cargo &>/dev/null; then
+                echo "--> Building patched EdgePad for $(uname -m)..."
+                bash "$EDGEPAD_BUILD" || echo "    Warning: EdgePad build failed; check the build log above." >&2
             else
-                echo "    [dry-run] Would clone & cargo build assembledev/edgepad for $HOST_ARCH into core/.local/bin/edgepad"
+                echo "    Warning: cargo unavailable; skipping EdgePad build." >&2
             fi
         fi
     fi

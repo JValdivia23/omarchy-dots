@@ -1,0 +1,721 @@
+diff --git a/docs/configuration.md b/docs/configuration.md
+index 9a553ee..d75acb5 100644
+--- a/docs/configuration.md
++++ b/docs/configuration.md
+@@ -45,6 +45,13 @@ down = ["pamixer", "-d", "3"]
+ touchpad axis. The default, `0.04`, means one step per 4% of travel. Smaller values
+ produce more steps for the same movement.
+
++For a left or right slider, keep the finger inside its starting strip. At
++activation, vertical travel must be at least twice the horizontal travel,
++measured in millimeters. Moving sideways by half a step before meeting this
++ratio hands the contact to the pointer. Leaving the strip also hands it to
++the pointer, even after activation, and cancels an active slider. Returning
++to the strip requires a fresh touch to start another slider.
++
+ An edge can have one slider alongside tap and double-tap bindings. It cannot
+ have both a slider and a directional swipe binding. Once a slider emits a step,
+ lifting the finger won't also trigger a tap.
+diff --git a/docs/replay-format.md b/docs/replay-format.md
+index 6480074..c460459 100644
+--- a/docs/replay-format.md
++++ b/docs/replay-format.md
+@@ -83,9 +83,12 @@ Real captures can include capability metadata in comments:
+ # slots: 0..=4
+ # x: 10..=1210
+ # y: 20..=820
++# resolution: 10 10
+ ```
+
+ `edgepad replay` and `edgepad replay-raw` use this metadata when present instead of fixture defaults. Edge-zone decisions use the real touchpad coordinate range and slot range.
++The optional `resolution` header gives X and Y units per millimeter for side
++slider direction checks. Older captures assume both axes use equal units.
+
+ Fixtures without capability metadata use these temporary ranges:
+
+diff --git a/src/app/capture.rs b/src/app/capture.rs
+index 30d1cdd..356691a 100644
+--- a/src/app/capture.rs
++++ b/src/app/capture.rs
+@@ -3,15 +3,16 @@
+ //! access and progress messages. A budget ends capture only at an idle boundary.
+
+ use std::fs::File;
+-use std::io::LineWriter;
++use std::io::{LineWriter, Write};
+ use std::path::Path;
+ use std::time::Duration;
+
+ use edgepad::core::Capabilities;
+ use edgepad::device::{physical_touch_is_down, wait_for_raw_device_events};
+ use edgepad::dump::{
+-    capabilities_from_raw_device, write_capture_header, write_fixture_events_with_budget,
+-    write_raw_events_with_budget, DumpCaptureDecision, DumpFrameBudget, WriteEventsResult,
++    capabilities_from_raw_device, position_resolution, write_capture_header,
++    write_fixture_events_with_budget, write_raw_events_with_budget, DumpCaptureDecision,
++    DumpFrameBudget, WriteEventsResult,
+ };
+ use evdev::raw_stream::RawDevice;
+
+@@ -53,6 +54,10 @@ pub(super) fn dump(
+     let capabilities = capabilities_from_raw_device(&device).ok().flatten();
+     write_capture_header(&mut writer, device_path, capabilities)
+         .map_err(|err| format!("failed to write {}: {err}", out_path.display()))?;
++    if let Some((x, y)) = position_resolution(&device) {
++        writeln!(writer, "# resolution: {x} {y}")
++            .map_err(|err| format!("failed to write {}: {err}", out_path.display()))?;
++    }
+     let mut total = WriteEventsResult::default();
+
+     eprintln!("edgepad dump: device={}", device_path.display());
+diff --git a/src/app/replay.rs b/src/app/replay.rs
+index 67224c8..62bc868 100644
+--- a/src/app/replay.rs
++++ b/src/app/replay.rs
+@@ -15,7 +15,7 @@ use super::cli::ReplayArgs;
+ use super::presentation::{
+     direction_name, print_recognition_profile, slider_direction_name, zone_name,
+ };
+-use super::profile::load_recognition_profile;
++use super::profile::{load_recognition_profile, RecognitionProfile};
+
+ fn default_capabilities() -> Capabilities {
+     Capabilities {
+@@ -26,6 +26,29 @@ fn default_capabilities() -> Capabilities {
+     }
+ }
+
++fn replay_engine(profile: &RecognitionProfile, capabilities: Capabilities, input: &str) -> Engine {
++    let mut engine = Engine::with_options(
++        capabilities,
++        profile.edge_widths,
++        profile.slider_specs.clone(),
++        profile.engine_options,
++    );
++    // Optional in older fixtures. As with live input, missing resolution
++    // means the two axes are assumed to have the same units per millimeter.
++    let resolution = input
++        .lines()
++        .map(str::trim)
++        .take_while(|l| l.is_empty() || l.starts_with('#'))
++        .find_map(|line| {
++            let mut fields = line.strip_prefix("# resolution:")?.split_whitespace();
++            Some((fields.next()?.parse().ok()?, fields.next()?.parse().ok()?))
++        });
++    if let Some((x, y)) = resolution {
++        engine.set_position_resolution(x, y);
++    }
++    engine
++}
++
+ pub(super) fn replay(args: &ReplayArgs) -> Result<(), String> {
+     let profile = load_recognition_profile(&args.profile)?;
+     print_recognition_profile(&profile);
+@@ -37,12 +60,7 @@ pub(super) fn replay(args: &ReplayArgs) -> Result<(), String> {
+         Some(capabilities) => ("metadata", capabilities),
+         None => ("defaults", default_capabilities()),
+     };
+-    let mut engine = Engine::with_options(
+-        capabilities,
+-        profile.edge_widths,
+-        profile.slider_specs.clone(),
+-        profile.engine_options,
+-    );
++    let mut engine = replay_engine(&profile, capabilities, &input);
+
+     let stats = replay_stats(&replay.frames);
+     let outputs =
+@@ -132,12 +150,7 @@ pub(super) fn replay_raw(args: &ReplayArgs) -> Result<(), String> {
+         Some(capabilities) => ("metadata", capabilities),
+         None => ("defaults", default_capabilities()),
+     };
+-    let mut engine = Engine::with_options(
+-        capabilities,
+-        profile.edge_widths,
+-        profile.slider_specs.clone(),
+-        profile.engine_options,
+-    );
++    let mut engine = replay_engine(&profile, capabilities, &input);
+     let mut composer = RawOutputComposer::new(capabilities);
+
+     let raw_events = raw_dump
+diff --git a/src/core.rs b/src/core.rs
+index 1e7ebfa..e6b72c5 100644
+--- a/src/core.rs
++++ b/src/core.rs
+@@ -40,6 +40,9 @@ use taps::PendingTap;
+ #[derive(Debug, Clone)]
+ pub struct Engine {
+     caps: Capabilities,
++    // Input units per mm. Old captures and devices without resolution are
++    // assumed to have equal axis scales.
++    position_resolution: (f64, f64),
+     edges: EdgeWidths,
+     options: EngineOptions,
+     sliders: Vec<SliderSpec>,
+@@ -63,6 +66,7 @@ impl Engine {
+         Self {
+             current_slot: caps.slot_min,
+             caps,
++            position_resolution: (1.0, 1.0),
+             edges,
+             options: EngineOptions::default(),
+             sliders: Vec::new(),
+@@ -74,6 +78,15 @@ impl Engine {
+         }
+     }
+
++    /// Physical device geometry stays constant across recognition reloads.
++    pub fn set_position_resolution(&mut self, x: i32, y: i32) {
++        self.position_resolution = if x > 0 && y > 0 {
++            (f64::from(x), f64::from(y))
++        } else {
++            (1.0, 1.0)
++        };
++    }
++
+     pub fn with_sliders(caps: Capabilities, edges: EdgeWidths, sliders: Vec<SliderSpec>) -> Self {
+         validate_slider_specs(&sliders);
+         let mut engine = Self::new(caps, edges);
+diff --git a/src/core/contact.rs b/src/core/contact.rs
+index 349a265..db036a3 100644
+--- a/src/core/contact.rs
++++ b/src/core/contact.rs
+@@ -7,8 +7,8 @@ use super::{
+     ResyncContact, SlotError, Zone, MT_TOOL_PALM,
+ };
+
+-// Ownership lasts until lift. A buttonpad press can promote an edge contact
+-// to passthrough so it can participate in click-drag or clickfinger.
++// A button press or motion away from a side slider can promote a claimed
++// contact to passthrough. Once visible to the pointer it stays so until lift.
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+ pub(super) enum Ownership {
+     Unknown,
+@@ -145,7 +145,7 @@ impl Contact {
+ }
+
+ impl Engine {
+-    pub(super) fn finalize_contacts_started_in_frame(
++    pub(super) fn finalize_frame_contacts(
+         &mut self,
+         output: &mut FrameOutput,
+     ) -> Result<(), SlotError> {
+@@ -155,6 +155,15 @@ impl Engine {
+             if self.slots[index].finalize_new_contact() {
+                 self.current_slot = slot_number;
+                 self.decide_ownership_if_ready(output)?;
++            }
++            // X and Y can arrive in either order, even interleaved with
++            // another slot. Decide using the complete sample before stepping.
++            if self.slots[index]
++                .contact
++                .as_ref()
++                .is_some_and(|c| c.slider_anchor.is_some())
++            {
++                self.current_slot = slot_number;
+                 self.emit_slider_steps_if_ready(output)?;
+             }
+         }
+@@ -169,6 +178,8 @@ impl Engine {
+         output: &mut FrameOutput,
+     ) -> Result<(), SlotError> {
+         let slot = self.current_slot;
++        // The final sample may precede a lift and slot reuse in this frame.
++        self.emit_slider_steps_if_ready(output)?;
+         let Some(mut contact) = self.slot_mut(slot)?.take_contact() else {
+             self.slot_mut(slot)?.held_events.push(event);
+             return Ok(());
+diff --git a/src/core/frame.rs b/src/core/frame.rs
+index bb5a9e7..0eecf5a 100644
+--- a/src/core/frame.rs
++++ b/src/core/frame.rs
+@@ -256,11 +256,10 @@ impl Engine {
+                 .is_some_and(|contact| contact.began_in_frame)
+             {
+                 self.decide_ownership_if_ready(&mut output)?;
+-                self.emit_slider_steps_if_ready(&mut output)?;
+             }
+         }
+
+-        self.finalize_contacts_started_in_frame(&mut output)?;
++        self.finalize_frame_contacts(&mut output)?;
+
+         Ok(output)
+     }
+diff --git a/src/core/routing.rs b/src/core/routing.rs
+index dbf1725..e4bfcc2 100644
+--- a/src/core/routing.rs
++++ b/src/core/routing.rs
+@@ -1,7 +1,9 @@
+ //! Contact ownership, passthrough slot routing, and buttonpad promotion.
+
+ use super::sliders::slider_position;
+-use super::{Engine, Event, FrameOutput, Ownership, SlotError, Zone};
++use super::{
++    Engine, Event, FrameOutput, Ownership, SliderEndKind, SliderEvent, SlotError, SlotState, Zone,
++};
+
+ impl Engine {
+     pub fn set_buttonpad(&mut self, buttonpad: bool) {
+@@ -140,48 +142,20 @@ impl Engine {
+     }
+
+     fn promote_claimed_contacts(&mut self) -> Vec<Event> {
+-        // These contacts' original downs were hidden from the virtual device.
+-        // Synthesize complete downs at their current positions so the compositor
+-        // can use them for click-drag and clickfinger.
+         let mut events = Vec::new();
+-        for index in 0..self.slots.len() {
+-            let slot_number = self.caps.slot_min + index as i32;
+-            let slot = &mut self.slots[index];
+-            let Some(contact) = &mut slot.contact else {
+-                continue;
+-            };
+-            if !matches!(contact.ownership, Ownership::Claimed(_)) {
+-                continue;
+-            }
+-            let (Some(x), Some(y)) = (contact.current_x, contact.current_y) else {
+-                continue;
+-            };
+-            self.pending_slider_events
+-                .extend(contact.end_slider(slot_number, super::SliderEndKind::Cancel));
+-            contact.ownership = Ownership::Passthrough;
+-            contact.slider_anchor = None;
+-            let tracking_id = contact.tracking_id;
+-            let tool_type = slot.memory.tool_type;
+-
+-            events.extend([
+-                Event::slot(slot_number),
+-                Event::tracking_id(tracking_id),
+-                Event::x(x),
+-                Event::y(y),
+-            ]);
+-            if let Some(tool_type) = tool_type {
+-                events.push(Event::tool_type(tool_type));
+-            }
+-            for &(code, value) in &slot.memory.extra_axes {
+-                events.push(Event::mt_axis(code, value));
+-            }
++        for (index, slot) in self.slots.iter_mut().enumerate() {
++            slot.promote_to_passthrough(
++                self.caps.slot_min + index as i32,
++                &mut events,
++                &mut self.pending_slider_events,
++            );
+         }
+         events
+     }
+
+-    fn zone_for_position(&self, start_x: i32, start_y: i32) -> Option<Zone> {
+-        let x = self.caps.x.normalize(start_x);
+-        let y = self.caps.y.normalize(start_y);
++    pub(super) fn zone_for_position(&self, x: i32, y: i32) -> Option<Zone> {
++        let x = self.caps.x.normalize(x);
++        let y = self.caps.y.normalize(y);
+
+         // This order resolves corner overlaps and is part of gesture behavior.
+         if x < self.edges.left {
+@@ -198,6 +172,42 @@ impl Engine {
+     }
+ }
+
++impl SlotState {
++    // The virtual device never saw the initial down. Start it at the current
++    // position, including retained tool, size and pressure information.
++    pub(super) fn promote_to_passthrough(
++        &mut self,
++        slot: i32,
++        events: &mut Vec<Event>,
++        slider_events: &mut Vec<SliderEvent>,
++    ) {
++        let Some(contact) = &mut self.contact else {
++            return;
++        };
++        if !matches!(contact.ownership, Ownership::Claimed(_)) {
++            return;
++        }
++        let (Some(x), Some(y)) = (contact.current_x, contact.current_y) else {
++            return;
++        };
++        slider_events.extend(contact.end_slider(slot, SliderEndKind::Cancel));
++        contact.ownership = Ownership::Passthrough;
++        contact.slider_anchor = None;
++        events.extend([
++            Event::slot(slot),
++            Event::tracking_id(contact.tracking_id),
++            Event::x(x),
++            Event::y(y),
++        ]);
++        if let Some(tool_type) = self.memory.tool_type {
++            events.push(Event::tool_type(tool_type));
++        }
++        for &(code, value) in &self.memory.extra_axes {
++            events.push(Event::mt_axis(code, value));
++        }
++    }
++}
++
+ fn last_passthrough_slot(events: &[Event]) -> Option<i32> {
+     events.iter().rev().find_map(|event| match event {
+         Event::Slot(slot) => Some(*slot),
+diff --git a/src/core/sliders.rs b/src/core/sliders.rs
+index f8e7b94..384be2e 100644
+--- a/src/core/sliders.rs
++++ b/src/core/sliders.rs
+@@ -6,6 +6,37 @@ use super::{
+ };
+
+ impl Engine {
++    fn leaves_side_slider(&self, contact: &Contact, spec: SliderSpec) -> bool {
++        if !matches!(spec.zone, Zone::Left | Zone::Right) {
++            return false;
++        }
++        let (Some(x), Some(y), Some(start_x), Some(start_y)) = (
++            contact.current_x,
++            contact.current_y,
++            contact.start_x,
++            contact.start_y,
++        ) else {
++            return false;
++        };
++        // The original strip is a hard boundary, including after activation.
++        if self.zone_for_position(x, y) != Some(spec.zone) {
++            return true;
++        }
++        if contact.active_slider.is_some() {
++            return false;
++        }
++
++        // Require at least 2:1 vertical travel for the first step. Give a
++        // sideways drag to the pointer at half a step of lateral displacement;
++        // smaller settling movements cannot disqualify a vertical stroke.
++        let (x_res, y_res) = self.position_resolution;
++        let dx = f64::from(x.abs_diff(start_x)) / x_res;
++        let dy = f64::from(y.abs_diff(start_y)) / y_res;
++        let step =
++            f64::from(spec.step) * f64::from(self.caps.y.max.abs_diff(self.caps.y.min)) / y_res;
++        2.0 * dx >= step && 2.0 * dx > dy
++    }
++
+     pub(super) fn emit_slider_steps_if_ready(
+         &mut self,
+         output: &mut FrameOutput,
+@@ -24,6 +55,15 @@ impl Engine {
+             let Some(spec) = self.slider_for_zone(zone) else {
+                 return Ok(());
+             };
++            if self.leaves_side_slider(contact, spec) {
++                self.slot_mut(slot)?.promote_to_passthrough(
++                    slot,
++                    &mut output.passthrough,
++                    &mut output.slider_events,
++                );
++                self.flush_pending_tap(output);
++                return Ok(());
++            }
+             let Some(position) = slider_position(self.caps, spec.axis, contact) else {
+                 return Ok(());
+             };
+diff --git a/src/dump.rs b/src/dump.rs
+index 699915e..1794ce2 100644
+--- a/src/dump.rs
++++ b/src/dump.rs
+@@ -6,6 +6,19 @@ use crate::core::{AxisRange, Capabilities};
+ use evdev::raw_stream::RawDevice;
+ use evdev::{AbsoluteAxisCode, EventSummary, InputEvent, KeyCode, MiscCode, SynchronizationCode};
+
++/// MT position units per millimeter. Only a complete pair can describe angles.
++pub fn position_resolution(device: &RawDevice) -> Option<(i32, i32)> {
++    let (mut x, mut y) = (0, 0);
++    for (axis, info) in device.get_absinfo().ok()? {
++        match axis {
++            AbsoluteAxisCode::ABS_MT_POSITION_X => x = info.resolution(),
++            AbsoluteAxisCode::ABS_MT_POSITION_Y => y = info.resolution(),
++            _ => {}
++        }
++    }
++    (x > 0 && y > 0).then_some((x, y))
++}
++
+ pub fn write_capture_header(
+     mut writer: impl Write,
+     device_path: &Path,
+diff --git a/src/proxy/live.rs b/src/proxy/live.rs
+index 7a93652..ef3190b 100644
+--- a/src/proxy/live.rs
++++ b/src/proxy/live.rs
+@@ -5,7 +5,7 @@ use evdev::{raw_stream::RawDevice, AbsoluteAxisCode, PropType};
+
+ use crate::core::{Capabilities, ResyncContact, SlotSnapshot};
+ use crate::device::{mt_slot_values, physical_touch_is_down, wait_for_raw_device_events};
+-use crate::dump::capabilities_from_raw_device;
++use crate::dump::{capabilities_from_raw_device, position_resolution};
+ use crate::raw::{
+     is_pointer_button_code, RawEvent, RawFrame, RawOutputSink, RecordingRawOutputSink,
+     ABS_MT_POSITION_X, ABS_MT_POSITION_Y, ABS_MT_TOOL_TYPE, ABS_MT_TRACKING_ID,
+@@ -360,6 +360,9 @@ where
+     let capabilities = config.capabilities;
+     let palm_rejection = config.engine_options.palm_rejection;
+     let mut session = ProxySession::new(config, limit)?;
++    if let Some((x, y)) = position_resolution(device) {
++        session.set_position_resolution(x, y);
++    }
+     loop {
+         let timeout = session.poll_timeout(Instant::now());
+         let Some(events) = fetch_proxy_events(device, timeout)? else {
+diff --git a/src/proxy/session.rs b/src/proxy/session.rs
+index bdbe075..de27981 100644
+--- a/src/proxy/session.rs
++++ b/src/proxy/session.rs
+@@ -85,6 +85,10 @@ impl<'a> ProxySession<'a> {
+         })
+     }
+
++    pub(super) fn set_position_resolution(&mut self, x: i32, y: i32) {
++        self.engine.set_position_resolution(x, y);
++    }
++
+     pub(super) fn poll_timeout(&self, now: Instant) -> Option<Duration> {
+         let timeout = self
+             .drain_deadline
+diff --git a/tests/side_sliders.rs b/tests/side_sliders.rs
+new file mode 100644
+index 0000000..2240ec2
+--- /dev/null
++++ b/tests/side_sliders.rs
+@@ -0,0 +1,234 @@
++use edgepad::core::{
++    AxisRange, Capabilities, EdgeWidths, Engine, Event, SliderAxis, SliderDirection, SliderEndKind,
++    SliderEvent, SliderSpec, Zone, MT_TOOL_PALM,
++};
++use edgepad::raw::{ABS_MT_PRESSURE, ABS_MT_TOUCH_MAJOR};
++
++// MacBook Pro 16": a 5 mm strip on either side, 3.86 mm per step.
++const LEFT: i32 = -7456;
++const RIGHT: i32 = 7976;
++const Y: i32 = -4560;
++const TICK: i32 = 392; // 4 mm, just over one step
++
++fn engine() -> Engine {
++    let mut engine = Engine::with_sliders(
++        Capabilities {
++            slot_min: 0,
++            slot_max: 15,
++            x: AxisRange {
++                min: LEFT,
++                max: RIGHT,
++            },
++            y: AxisRange {
++                min: -9283,
++                max: 163,
++            },
++        },
++        EdgeWidths::all(0.0321),
++        [Zone::Left, Zone::Right]
++            .map(|zone| SliderSpec {
++                zone,
++                axis: SliderAxis::Vertical,
++                step: 0.04,
++            })
++            .to_vec(),
++    );
++    engine.set_position_resolution(99, 98);
++    engine
++}
++
++fn down(engine: &mut Engine, x: i32) {
++    let frame = engine
++        .process_frame(&[Event::tracking_id(5), Event::x(x), Event::y(Y)])
++        .unwrap();
++    assert!(frame.passthrough.is_empty());
++    assert!(frame.slider_events.is_empty());
++}
++
++#[test]
++fn direction_uses_physical_distance_and_accepts_exactly_two_to_one() {
++    for (res_x, res_y, dx, accepted) in [
++        (99, 98, 198, true), // 2 mm across, 4 mm down
++        (99, 98, 199, false),
++        (200, 100, 300, true), // larger raw X delta, still vertical
++        (50, 100, 130, false), // smaller raw X delta, too diagonal
++        (0, 100, 196, true),   // unavailable resolution: equal units
++        (100, 0, 197, false),
++    ] {
++        let mut engine = engine();
++        engine.set_position_resolution(res_x, res_y);
++        down(&mut engine, LEFT + 99);
++        let frame = engine
++            .process_frame(&[Event::x(LEFT + 99 + dx), Event::y(Y + TICK)])
++            .unwrap();
++        assert_eq!(
++            frame.slider_steps().len(),
++            usize::from(accepted),
++            "{res_x}, {res_y}, {dx}"
++        );
++        assert_eq!(frame.passthrough.is_empty(), accepted);
++    }
++}
++
++#[test]
++fn inward_motion_hands_off_to_pointer_until_lift_even_with_late_vertical_drift() {
++    for (edge, sign) in [(LEFT, 1), (RIGHT, -1)] {
++        let mut engine = engine();
++        let start = edge + sign * 99;
++        down(&mut engine, start);
++        // 2.1 mm sideways, still inside the strip. Only X changed.
++        let x = start + sign * 208;
++        let motion = engine.process_frame(&[Event::x(x)]).unwrap();
++        assert_eq!(
++            motion.passthrough,
++            [
++                Event::slot(0),
++                Event::tracking_id(5),
++                Event::x(x),
++                Event::y(Y)
++            ]
++        );
++        assert!(motion.slider_events.is_empty());
++        for events in [
++            vec![Event::x(260), Event::y(Y + TICK)],
++            vec![Event::x(start), Event::y(Y - TICK)],
++            vec![Event::tracking_id(-1)],
++        ] {
++            let frame = engine.process_frame(&events).unwrap();
++            assert_eq!(frame.passthrough[0], Event::slot(0));
++            assert_eq!(frame.passthrough[1..], events);
++            assert!(frame.gestures.is_empty());
++            assert!(frame.slider_events.is_empty());
++        }
++        down(&mut engine, start);
++        assert_eq!(
++            engine
++                .process_frame(&[Event::y(Y + TICK)])
++                .unwrap()
++                .slider_steps()
++                .len(),
++            1
++        );
++    }
++}
++
++#[test]
++fn diagonal_inside_strip_and_exit_with_large_vertical_motion_never_emit_a_step() {
++    for (edge, sign) in [(LEFT, 1), (RIGHT, -1)] {
++        for (x, y) in [
++            (edge + sign * 410, Y - TICK),
++            (edge + sign * 496, Y + 3 * TICK),
++        ] {
++            for events in [[Event::y(y), Event::x(x)], [Event::x(x), Event::y(y)]] {
++                let mut engine = engine();
++                down(&mut engine, edge + sign * 99);
++                let motion = engine.process_frame(&events).unwrap();
++                assert!(motion.slider_events.is_empty());
++                assert_eq!(
++                    motion.passthrough,
++                    [
++                        Event::slot(0),
++                        Event::tracking_id(5),
++                        Event::x(x),
++                        Event::y(y)
++                    ]
++                );
++            }
++        }
++    }
++}
++
++#[test]
++fn slight_wobble_retains_step_distance_and_allows_reversal() {
++    for (edge, sign, zone) in [(LEFT, 1, Zone::Left), (RIGHT, -1, Zone::Right)] {
++        let mut engine = engine();
++        down(&mut engine, edge + sign * 99);
++        let jitter = engine
++            .process_frame(&[Event::x(edge + sign * 175)])
++            .unwrap();
++        assert!(jitter.passthrough.is_empty());
++        let frame = engine
++            .process_frame(&[Event::x(edge + sign * 240), Event::y(Y - TICK)])
++            .unwrap();
++        assert!(frame.passthrough.is_empty());
++        assert_eq!(frame.slider_steps().len(), 1);
++        assert_eq!(frame.slider_steps()[0].zone, zone);
++        assert_eq!(frame.slider_steps()[0].direction, SliderDirection::Up);
++        let reverse = engine
++            .process_frame(&[Event::y(Y + TICK), Event::tracking_id(-1)])
++            .unwrap();
++        assert_eq!(reverse.slider_steps().len(), 2);
++        assert!(reverse
++            .slider_steps()
++            .iter()
++            .all(|s| s.direction == SliderDirection::Down));
++        assert!(
++            matches!(reverse.slider_events.last(), Some(SliderEvent::End(e)) if e.kind == SliderEndKind::Release)
++        );
++    }
++}
++
++#[test]
++fn exit_cancels_only_the_moving_finger_and_preserves_geometry() {
++    let mut engine = engine();
++    down(&mut engine, LEFT + 198);
++    engine
++        .process_frame(&[
++            Event::tool_type(0),
++            Event::mt_axis(ABS_MT_TOUCH_MAJOR, 300),
++            Event::slot(1),
++            Event::tracking_id(6),
++            Event::x(RIGHT - 198),
++            Event::y(Y),
++        ])
++        .unwrap();
++    let active = engine
++        .process_frame(&[Event::slot(0), Event::y(Y + TICK)])
++        .unwrap();
++    assert_eq!(active.slider_steps().len(), 1);
++    let frame = engine
++        .process_frame(&[
++            Event::y(Y + 2 * TICK),
++            Event::slot(1),
++            Event::y(Y - TICK),
++            Event::slot(0),
++            Event::x(260),
++            Event::mt_axis(ABS_MT_PRESSURE, 450),
++        ])
++        .unwrap();
++    assert_eq!(frame.slider_events.len(), 2);
++    assert!(frame.slider_events.iter().any(
++        |e| matches!(e, SliderEvent::End(end) if end.slot == 0 && end.kind == SliderEndKind::Cancel)
++    ));
++    assert_eq!(frame.slider_steps()[0].zone, Zone::Right);
++    assert_eq!(
++        frame.passthrough,
++        [
++            Event::slot(0),
++            Event::tracking_id(5),
++            Event::x(260),
++            Event::y(Y + 2 * TICK),
++            Event::tool_type(0),
++            Event::mt_axis(ABS_MT_TOUCH_MAJOR, 300),
++            Event::mt_axis(ABS_MT_PRESSURE, 450),
++        ]
++    );
++    let up = engine.process_frame(&[Event::tracking_id(-1)]).unwrap();
++    assert!(up.slider_events.is_empty());
++    assert_eq!(up.passthrough, [Event::slot(0), Event::tracking_id(-1)]);
++}
++
++#[test]
++fn palm_in_exit_frame_stays_hidden() {
++    let mut engine = engine();
++    down(&mut engine, LEFT + 198);
++    let frame = engine
++        .process_frame(&[
++            Event::y(Y + TICK),
++            Event::x(260),
++            Event::tool_type(MT_TOOL_PALM),
++        ])
++        .unwrap();
++    assert!(frame.slider_events.is_empty());
++    assert!(frame.passthrough.is_empty());
++}

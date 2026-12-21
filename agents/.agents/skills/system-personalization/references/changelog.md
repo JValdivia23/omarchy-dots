@@ -2,6 +2,18 @@
 
 A dated log of all package changes, configurations, script modifications, and hardware upgrades.
 
+## [2.82.0] - 2026-12-21
+### Fixed
+- **Input / EdgePad (universal)**: Inward swipes starting on a side edge could change brightness or volume after reaching the center. Both sliders now require 2:1 vertical travel to activate and release the finger to the pointer on leaving the strip. Kept the 5 mm strips, `step = 0.04`, action increments, palm rejection and Hyprland settings.
+
+### Changed
+- `install.sh` uses `core/.local/share/edgepad/build.sh` with pinned upstream source and separate palm geometry and slider patches for ARM and x86-64. Added regression tests in the slider patch, updated `README.md` and documented [inward swipes](gotchas/24-edgepad-inward-swipes.md).
+- Installed the tested binary on the MacBook and restarted `edgepad.service` with the touchpad idle. Saved the prior binary and local palm patch in `~/.local/state/omarchy/agent-backups/20261221-151451.edgepad.0_ds6pwe/`.
+
+### Verification
+- `cargo test --locked --offline`: 436 passed, 5 ignored. Rustfmt, Clippy, seven launcher tests and `bash -n` passed. Compared 64 raw replays across MacBook and XPS dimensions, both edges and both axis orders. Tested a clean build, repeat install and failed rebuild in isolation.
+- `edgepad doctor`: 15 OK. Confirmed the running executable, `--edge-width 0.0321`, internal udev classification, eight mirrored MT axes and Hyprland device registration. Physical swipe feel and deployment on the XPS remain unverified.
+
 ## [2.81.0] - 2026-12-21
 ### Fixed
 - **MacBook Pro M4 Pro / Dota 2**: `profiles/macbook/.config/hypr/games-notch.lua` now swaps Left Command and Left Option with `hid_apple.swap_opt_cmd=2` while Dota is focused. This lets a single Command press show the minimap portraits, tower range and neutral spawn boxes. The hook defers swapping until both left modifiers are released and preserves the existing F-key preference.

@@ -1,0 +1,288 @@
+diff --git a/src/core/frame.rs b/src/core/frame.rs
+index b78e2b5..bb5a9e7 100644
+--- a/src/core/frame.rs
++++ b/src/core/frame.rs
+@@ -103,7 +103,7 @@ impl Engine {
+                     contacts.clear();
+                     current_slot = self.caps.slot_min;
+                 }
+-                Event::X(_) | Event::Y(_) => {}
++                Event::X(_) | Event::Y(_) | Event::MtAxis { .. } => {}
+             }
+         }
+         Ok(contacts)
+@@ -195,6 +195,12 @@ impl Engine {
+                     self.slot_mut(self.current_slot)?.memory.tool_type = Some(tool_type);
+                     self.route_event_for_current_slot(event, &mut output)?;
+                 }
++                Event::MtAxis { code, value } => {
++                    self.slot_mut(self.current_slot)?
++                        .memory
++                        .set_extra_axis(code, value);
++                    self.route_event_for_current_slot(event, &mut output)?;
++                }
+                 Event::X(x) => {
+                     let capabilities = self.caps;
+                     let swipe_min_distance = self.options.swipe_min_distance;
+diff --git a/src/core/routing.rs b/src/core/routing.rs
+index 20ae048..dbf1725 100644
+--- a/src/core/routing.rs
++++ b/src/core/routing.rs
+@@ -64,7 +64,11 @@ impl Engine {
+     fn push_passthrough_event_for_slot(&self, slot: i32, event: Event, output: &mut FrameOutput) {
+         match event {
+             Event::Slot(_) | Event::SynDropped => output.passthrough.push(event),
+-            Event::TrackingId(_) | Event::X(_) | Event::Y(_) | Event::ToolType(_) => {
++            Event::TrackingId(_)
++            | Event::X(_)
++            | Event::Y(_)
++            | Event::ToolType(_)
++            | Event::MtAxis { .. } => {
+                 // Filtering edge contacts also filters slot switches. The
+                 // output slot can therefore differ from the physical slot;
+                 // emitting a bare release here can leave the wrong finger down.
+@@ -168,6 +172,9 @@ impl Engine {
+             if let Some(tool_type) = tool_type {
+                 events.push(Event::tool_type(tool_type));
+             }
++            for &(code, value) in &slot.memory.extra_axes {
++                events.push(Event::mt_axis(code, value));
++            }
+         }
+         events
+     }
+diff --git a/src/core/slot.rs b/src/core/slot.rs
+index c58fc6f..4db6ce1 100644
+--- a/src/core/slot.rs
++++ b/src/core/slot.rs
+@@ -3,11 +3,22 @@
+ use super::{Contact, Event, ResyncContact, SlotError};
+
+ // Linux retains these values after lift and may omit them on the next down.
+-#[derive(Debug, Clone, Copy, Default)]
++#[derive(Debug, Clone, Default)]
+ pub(super) struct SlotMemory {
+     pub(super) x: Option<i32>,
+     pub(super) y: Option<i32>,
+     pub(super) tool_type: Option<i32>,
++    pub(super) extra_axes: Vec<(u16, i32)>,
++}
++
++impl SlotMemory {
++    pub(super) fn set_extra_axis(&mut self, code: u16, value: i32) {
++        if let Some((_, existing)) = self.extra_axes.iter_mut().find(|(c, _)| *c == code) {
++            *existing = value;
++        } else {
++            self.extra_axes.push((code, value));
++        }
++    }
+ }
+
+ #[derive(Debug, Clone, Default)]
+@@ -62,6 +73,7 @@ impl SlotState {
+             x: Some(snapshot.x),
+             y: Some(snapshot.y),
+             tool_type,
++            extra_axes: Vec::new(),
+         };
+         self.contact = Some(Contact::restored(snapshot, tool_type));
+         self.held_events.clear();
+diff --git a/src/core/types.rs b/src/core/types.rs
+index a0021f8..eba6bbc 100644
+--- a/src/core/types.rs
++++ b/src/core/types.rs
+@@ -64,6 +64,7 @@ pub enum Event {
+     X(i32),
+     Y(i32),
+     ToolType(i32),
++    MtAxis { code: u16, value: i32 },
+     SynDropped,
+ }
+
+@@ -88,6 +89,10 @@ impl Event {
+         Self::ToolType(tool_type)
+     }
+
++    pub fn mt_axis(code: u16, value: i32) -> Self {
++        Self::MtAxis { code, value }
++    }
++
+     pub fn syn_dropped() -> Self {
+         Self::SynDropped
+     }
+diff --git a/src/raw/routing.rs b/src/raw/routing.rs
+index 362f6e5..1ef3749 100644
+--- a/src/raw/routing.rs
++++ b/src/raw/routing.rs
+@@ -111,6 +111,7 @@ fn raw_event_for_core_event(event: Event) -> Option<RawEvent> {
+         Event::X(x) => Some(RawEvent::abs_mt_position_x(x)),
+         Event::Y(y) => Some(RawEvent::abs_mt_position_y(y)),
+         Event::ToolType(tool_type) => Some(RawEvent::new(EV_ABS, ABS_MT_TOOL_TYPE, tool_type)),
++        Event::MtAxis { code, value } => Some(RawEvent::new(EV_ABS, code, value)),
+         Event::SynDropped => None,
+     }
+ }
+@@ -122,6 +123,11 @@ fn core_event_for_raw_event(event: RawEvent) -> Option<Event> {
+         (EV_ABS, ABS_MT_POSITION_X) => Some(Event::x(event.value)),
+         (EV_ABS, ABS_MT_POSITION_Y) => Some(Event::y(event.value)),
+         (EV_ABS, ABS_MT_TOOL_TYPE) => Some(Event::tool_type(event.value)),
++        (
++            EV_ABS,
++            code @ (ABS_MT_TOUCH_MAJOR | ABS_MT_TOUCH_MINOR | ABS_MT_WIDTH_MAJOR
++            | ABS_MT_WIDTH_MINOR | ABS_MT_ORIENTATION | ABS_MT_PRESSURE),
++        ) => Some(Event::mt_axis(code, event.value)),
+         (EV_SYN, SYN_DROPPED) => Some(Event::syn_dropped()),
+         _ => None,
+     }
+diff --git a/src/replay.rs b/src/replay.rs
+index eb17d1c..1c66889 100644
+--- a/src/replay.rs
++++ b/src/replay.rs
+@@ -75,6 +75,7 @@ pub fn replay_stats(frames: &[ReplayFrame]) -> ReplayStats {
+                 Event::X(_) => stats.x_events += 1,
+                 Event::Y(_) => stats.y_events += 1,
+                 Event::ToolType(_) => stats.tool_type_events += 1,
++                Event::MtAxis { .. } => {}
+                 Event::SynDropped => stats.syn_dropped_events += 1,
+             }
+         }
+diff --git a/src/uinput.rs b/src/uinput.rs
+index 66f4d8b..91c00a2 100644
+--- a/src/uinput.rs
++++ b/src/uinput.rs
+@@ -6,9 +6,11 @@
+
+ use crate::core::Capabilities;
+ use crate::raw::{
+-    is_pointer_button_code, RawEvent, RawOutputSink, ABS_MT_POSITION_X, ABS_MT_POSITION_Y,
+-    ABS_MT_SLOT, ABS_MT_TOOL_TYPE, ABS_MT_TRACKING_ID, ABS_X, ABS_Y, BTN_TOOL_DOUBLETAP,
+-    BTN_TOOL_FINGER, BTN_TOOL_QUADTAP, BTN_TOOL_QUINTTAP, BTN_TOOL_TRIPLETAP, BTN_TOUCH,
++    is_pointer_button_code, RawEvent, RawOutputSink, ABS_MT_ORIENTATION, ABS_MT_POSITION_X,
++    ABS_MT_POSITION_Y, ABS_MT_PRESSURE, ABS_MT_SLOT, ABS_MT_TOOL_TYPE, ABS_MT_TOUCH_MAJOR,
++    ABS_MT_TOUCH_MINOR, ABS_MT_TRACKING_ID, ABS_MT_WIDTH_MAJOR, ABS_MT_WIDTH_MINOR, ABS_X, ABS_Y,
++    BTN_TOOL_DOUBLETAP, BTN_TOOL_FINGER, BTN_TOOL_QUADTAP, BTN_TOOL_QUINTTAP, BTN_TOOL_TRIPLETAP,
++    BTN_TOUCH,
+ };
+ use evdev::{
+     raw_stream::RawDevice, uinput::VirtualDevice, AbsInfo, AbsoluteAxisCode, AttributeSet,
+@@ -71,8 +73,18 @@ pub struct PhysicalTouchpadAbsInfo {
+     pub mt_position_x: VirtualAbsAxis,
+     pub mt_position_y: VirtualAbsAxis,
+     pub mt_tool_type: Option<VirtualAbsAxis>,
++    pub extra_mt_axes: Vec<VirtualAbsAxis>,
+ }
+
++const FORWARDED_EXTRA_MT_AXES: &[u16] = &[
++    ABS_MT_TOUCH_MAJOR,
++    ABS_MT_TOUCH_MINOR,
++    ABS_MT_WIDTH_MAJOR,
++    ABS_MT_WIDTH_MINOR,
++    ABS_MT_ORIENTATION,
++    ABS_MT_PRESSURE,
++];
++
+ impl PhysicalTouchpadAbsInfo {
+     pub fn from_capabilities(capabilities: Capabilities) -> Self {
+         Self {
+@@ -99,6 +111,7 @@ impl PhysicalTouchpadAbsInfo {
+                 capabilities.y.min,
+                 capabilities.y.max,
+             ),
++            extra_mt_axes: Vec::new(),
+         }
+     }
+
+@@ -108,6 +121,10 @@ impl PhysicalTouchpadAbsInfo {
+             .get_absinfo()
+             .map(|infos| infos.collect::<Vec<_>>())
+             .unwrap_or_default();
++        let extra_mt_axes = FORWARDED_EXTRA_MT_AXES
++            .iter()
++            .filter_map(|&code| axis_from_abs_infos(&axes, code))
++            .collect();
+
+         Self {
+             mt_tool_type: axis_from_abs_infos(&axes, ABS_MT_TOOL_TYPE),
+@@ -120,6 +137,7 @@ impl PhysicalTouchpadAbsInfo {
+                 .unwrap_or(fallback.mt_position_x),
+             mt_position_y: axis_from_abs_infos(&axes, ABS_MT_POSITION_Y)
+                 .unwrap_or(fallback.mt_position_y),
++            extra_mt_axes,
+         }
+     }
+ }
+@@ -209,6 +227,7 @@ impl VirtualTouchpadSpec {
+             abs_info.mt_position_y,
+         ];
+         absolute_axes.extend(abs_info.mt_tool_type);
++        absolute_axes.extend(abs_info.extra_mt_axes);
+         Self {
+             name: name.into(),
+             properties: vec![PropType::POINTER.0],
+diff --git a/tests/uinput_spec.rs b/tests/uinput_spec.rs
+index a14fecd..9e6c400 100644
+--- a/tests/uinput_spec.rs
++++ b/tests/uinput_spec.rs
+@@ -135,6 +135,7 @@ fn virtual_touchpad_spec_preserves_physical_abs_resolution_for_pointer_speed() {
+                 flat: 8,
+                 resolution: 42,
+             },
++            extra_mt_axes: Vec::new(),
+         },
+         "edgepad mirrored touchpad",
+     );
+@@ -224,3 +225,54 @@ fn disabled_palm_rejection_omits_virtual_tool_type_axis() {
+         .any(|axis| axis.code == ABS_MT_TOOL_TYPE));
+     assert!(spec.keys.contains(&BTN_LEFT));
+ }
++
++#[test]
++fn virtual_touchpad_spec_and_router_forward_palm_geometry_axes() {
++    use edgepad::core::{EdgeWidths, Engine};
++    use edgepad::raw::{
++        route_raw_frame, RawEvent, RawFrame, ABS_MT_PRESSURE, ABS_MT_TOUCH_MAJOR,
++        ABS_MT_TOUCH_MINOR, EV_ABS,
++    };
++
++    let mut physical = PhysicalTouchpadAbsInfo::from_capabilities(test_capabilities());
++    let major = VirtualAbsAxis::new(ABS_MT_TOUCH_MAJOR, 0, 65534);
++    let minor = VirtualAbsAxis::new(ABS_MT_TOUCH_MINOR, 0, 65534);
++    let pressure = VirtualAbsAxis::new(ABS_MT_PRESSURE, 0, 6000);
++    physical.extra_mt_axes = vec![major.clone(), minor.clone(), pressure.clone()];
++
++    let spec = VirtualTouchpadSpec::from_physical_abs_info(physical, "geometry touchpad");
++    assert!(spec.absolute_axes.contains(&major));
++    assert!(spec.absolute_axes.contains(&minor));
++    assert!(spec.absolute_axes.contains(&pressure));
++
++    let mut engine = Engine::new(test_capabilities(), EdgeWidths::all(0.05));
++    let passthrough_frame = RawFrame::new(vec![
++        RawEvent::abs_mt_slot(0),
++        RawEvent::abs_mt_tracking_id(10),
++        RawEvent::abs_mt_position_x(500),
++        RawEvent::abs_mt_position_y(400),
++        RawEvent::new(EV_ABS, ABS_MT_TOUCH_MAJOR, 1800),
++        RawEvent::new(EV_ABS, ABS_MT_TOUCH_MINOR, 1200),
++        RawEvent::new(EV_ABS, ABS_MT_PRESSURE, 450),
++    ]);
++    let routed = route_raw_frame(&mut engine, &passthrough_frame).unwrap();
++    assert!(routed
++        .passthrough
++        .contains(&RawEvent::new(EV_ABS, ABS_MT_TOUCH_MAJOR, 1800)));
++    assert!(routed
++        .passthrough
++        .contains(&RawEvent::new(EV_ABS, ABS_MT_TOUCH_MINOR, 1200)));
++    assert!(routed
++        .passthrough
++        .contains(&RawEvent::new(EV_ABS, ABS_MT_PRESSURE, 450)));
++
++    let claimed_edge_frame = RawFrame::new(vec![
++        RawEvent::abs_mt_slot(1),
++        RawEvent::abs_mt_tracking_id(11),
++        RawEvent::abs_mt_position_x(10),
++        RawEvent::abs_mt_position_y(400),
++        RawEvent::new(EV_ABS, ABS_MT_TOUCH_MAJOR, 500),
++    ]);
++    let routed_edge = route_raw_frame(&mut engine, &claimed_edge_frame).unwrap();
++    assert!(routed_edge.passthrough.is_empty());
++}

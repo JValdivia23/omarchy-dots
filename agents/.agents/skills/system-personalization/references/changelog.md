@@ -2,6 +2,17 @@
 
 A dated log of all package changes, configurations, script modifications, and hardware upgrades.
 
+## [2.83.0] - 2026-12-21
+### Changed
+- **Shared `mise` Config / `node` Bump (universal)**: Bumped `node` from `26.8.1` to `26.15.1` in `core/.config/mise/config.toml` via `MISE_MINIMUM_RELEASE_AGE=0 mise upgrade --bump`.
+
+### Fixed
+- **Shared `mise` Config / `flutter` on `linux-arm64` (universal)**: Added `os = ["linux/x64", "macos/arm64", "macos/x64", "windows/x64"]` to the `flutter` (`3.47.3`) entry in `core/.config/mise/config.toml`. Google's official Linux release feed (`releases_linux.json`) only ships `x64` builds, which caused `omarchy update mise` to fail on `linux-arm64` (`No URL for platform linux-arm64`).
+
+### Verification
+- `mise ls` no longer shows `flutter 3.47.3 (missing)` and lists `node 26.15.1` as active.
+- `omarchy update mise` exited `0` (skipped `flutter`, checked `gemini`, `gh`, `node`, and `opencode`).
+
 ## [2.82.0] - 2026-12-21
 ### Fixed
 - **Input / EdgePad (universal)**: Inward swipes starting on a side edge could change brightness or volume after reaching the center. Both sliders now require 2:1 vertical travel to activate and release the finger to the pointer on leaving the strip. Kept the 5 mm strips, `step = 0.04`, action increments, palm rejection and Hyprland settings.

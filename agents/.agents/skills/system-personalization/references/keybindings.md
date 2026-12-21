@@ -74,7 +74,7 @@ Configured in `~/.config/hypr/bindings-common.lua` to provide smooth, familiar t
 | `SUPER` + `T` | Toggle Floating | Toggle floating / tiling state for active window |
 | `SUPER` + `J` | Toggle Split | Toggle horizontal / vertical window split (dwindle) |
 | `SUPER` + `P` | Pseudo Tiling | Toggle pseudo-tiled layout |
-| `SUPER` + `O` | Pop-out & Pin | Float, center, and pin window across workspaces |
+| `SUPER` + `O` | Pop-out & Pin | Float, resize to `500×380`, center, and pin window across workspaces (`omarchy-hyprland-window-pop 500 380`, universal `core/` override of stock `1300×900`) |
 | `SUPER` + `L` | Toggle Layout | Switch between tiling layouts |
 | `SUPER` + `G` | Group Windows | Toggle window grouping / tabs |
 | `SUPER` + `SHIFT` + `Backspace` | Window Gaps | Toggle outer and inner window gaps |

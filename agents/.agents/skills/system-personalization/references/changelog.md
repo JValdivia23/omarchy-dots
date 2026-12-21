@@ -2,6 +2,17 @@
 
 A dated log of all package changes, configurations, script modifications, and hardware upgrades.
 
+## [2.76.0] - 2026-12-21
+### Changed
+- **Compact `SUPER + O` Pop-Out Window Size (`core/.config/hypr/bindings-common.lua`)** *(General User Setting)*:
+  - Rebound `SUPER + O` (`Pop window out (float & pin)`) via `o.rebind` to `omarchy-hyprland-window-pop 500 380`, overriding Omarchy's stock `1300×900` default with a compact `500×380` logical pixel size (modeled on the user's `498×381` WS 1 reference window). Only affects windows manually popped out with `SUPER + O`; system `floating-window` dialogs (`875×600`) and `SUPER + T` remain unchanged.
+  - Updated `references/keybindings.md` to document the `500×380` `SUPER + O` override.
+
+### Verification
+- `luac -p ~/.config/hypr/bindings-common.lua` passed and symlink into `~/dotfiles/core/.config/hypr/bindings-common.lua` remained intact.
+- `hyprctl reload` returned `ok` with zero `hyprctl configerrors`.
+- `hyprctl binds -j` confirmed a single `SUPER + O` (`modmask: 64`) binding for `Pop window out (float & pin)` and `omarchy menu keybindings --print` listed it cleanly.
+
 ## [2.75.0] - 2026-12-21
 ### Added
 - **Multi-Layout Keyboard (`us` ↔ `latam`) (`core/.config/omarchy/keyboard-layouts`)** *(General User Setting)*:

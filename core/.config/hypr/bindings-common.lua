@@ -97,6 +97,10 @@ o.bind("SUPER + ALT + K", "Toggle Super/Alt layout swap", altwin_cmd)
 local minimize_cmd = home and (home .. "/.local/bin/hypr-minimize-window") or "hypr-minimize-window"
 o.rebind("SUPER + M", "Minimize window to bar", minimize_cmd)
 
+-- Use a smaller default pop-out window size (500x380 instead of Omarchy's 1300x900)
+-- Previously bound to: Pop window out (float & pin) ("omarchy-hyprland-window-pop")
+o.rebind("SUPER + O", "Pop window out (float & pin)", "omarchy-hyprland-window-pop 500 380")
+
 -- Rebind Copilot key (SUPER + SHIFT + code:201) to open native Context Menu in active window
 -- Previously bound to: Omarchy menu ({ menu = "root" })
 hl.unbind("SUPER + SHIFT + code:201")

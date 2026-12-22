@@ -2,6 +2,23 @@
 
 A dated log of all package changes, configurations, script modifications, and hardware upgrades.
 
+## [2.55.0] - 2026-12-22
+### Added
+- **Reinstall Readiness for `surface-go3` (`install.sh`, `profiles/surface-go3/`)** *(Device-Specific Setting + General Installer Support)*:
+  - Added pacman package-group expansion (`pacman -Sgq`) to `install_packages_from_files()` in `install.sh` so package groups like `cosmic` resolve cleanly into official repo batches instead of falling through to AUR.
+  - Added `cosmic`, `libpam_pwdfile`, `whois` (`mkpasswd`), `python-gobject`, `libayatana-appindicator`, `dkms`, and `linux-omarchy-headers` to `profiles/surface-go3/packages.txt`.
+  - Wired `install.sh` to enable `cosmic-touch-hold-click.service` when stowed and remind about running `cosmic-tablet-pin` on `surface-go3` installs missing `/etc/cosmic-pin`.
+  - Updated `profiles/surface-go3/setup.sh` to deploy `70-surface-go3-tablet-switch.rules` and `70-surface-go3-touch-uaccess.rules`, enable `cosmic-greeter.service` + `cosmic-greeter-daemon.service` (disabling `greetd`/`sddm` without disrupting an active session), and automate `JValdivia23/surface-RE` hardware bring-up (clone if missing, WirePlumber `52-surface-go3-ipu3.conf`, `/etc/mkinitcpio.conf.d/zz-surface-go3-hid-multitouch.conf`, all 4 DKMS modules `surface-go3-{cameras,hid-multitouch,i2c-hid,ucsi-acpi}/0.1.0`, and `limine-mkinitcpio` UKI rebuild when needed), while keeping existing Denial/SDDM blocks intact.
+
+### Fixed
+- **Portable User Unit Paths (`profiles/surface-go3/.config/systemd/user/`)**:
+  - Replaced hardcoded `/home/user/.local/bin/...` `ExecStart=` paths with `%h/.local/bin/...` in `cosmic-autorotate-tray.service` and `cosmic-touch-hold-click.service`.
+
+### Verification
+- `bash -n ~/dotfiles/install.sh ~/dotfiles/profiles/surface-go3/setup.sh` passed cleanly.
+- `~/dotfiles/install.sh --dry-run </dev/null` expanded the `cosmic` group (all 15 items in `profiles/surface-go3/packages.txt` reported installed) and verified `cosmic-touch-hold-click.service` activation.
+- `systemctl --user daemon-reload` validated the `%h/` unit files cleanly.
+
 ## [2.54.0] - 2026-12-22
 ### Removed
 - **Disabled EdgePad Across All Sessions on `surface-go3`** *(Device-Specific Setting)*:

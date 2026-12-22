@@ -35,11 +35,13 @@ install_root_file() {
 # 2. If physical SIM (slot 1) and eUICC (slot 2) are both active, power off slot 2 so
 #    ModemManager 1.24 does not loop on "SIM identifier has changed" reprobing.
 udev_changed=false
+cosmic_udev_changed=false
 systemd_changed=false
 dbus_changed=false
 thermald_changed=false
 rapl_changed=false
 pstore_changed=false
+uki_rebuild_needed=false
 iio_udev_changed=false
 steinerd_changed=false
 
@@ -620,6 +622,132 @@ PYEOF
     fi
 fi
 
+# Deploy COSMIC tablet udev rules (SW_TABLET_MODE switch + ELAN9038 touch uaccess)
+if [ -f "$SCRIPT_DIR/system/70-surface-go3-tablet-switch.rules" ]; then
+    if install_root_file 644 /etc/udev/rules.d/70-surface-go3-tablet-switch.rules < "$SCRIPT_DIR/system/70-surface-go3-tablet-switch.rules"; then
+        udev_changed=true
+        cosmic_udev_changed=true
+    fi
+fi
+
+if [ -f "$SCRIPT_DIR/system/70-surface-go3-touch-uaccess.rules" ]; then
+    if install_root_file 644 /etc/udev/rules.d/70-surface-go3-touch-uaccess.rules < "$SCRIPT_DIR/system/70-surface-go3-touch-uaccess.rules"; then
+        udev_changed=true
+        cosmic_udev_changed=true
+    fi
+fi
+
+# Prefer cosmic-greeter as the display manager on Surface Go 3 (tablet mode default;
+# switch only enablement, never --now, to avoid interrupting an active graphical session).
+if systemctl list-unit-files cosmic-greeter.service &>/dev/null; then
+    for old_dm in greetd.service sddm.service; do
+        if systemctl is-enabled --quiet "$old_dm" 2>/dev/null; then
+            echo "--> Disabling $old_dm in favor of cosmic-greeter.service..."
+            run_root systemctl disable "$old_dm" || true
+        fi
+    done
+    if ! systemctl is-enabled --quiet cosmic-greeter.service 2>/dev/null; then
+        echo "--> Enabling cosmic-greeter.service..."
+        run_root systemctl enable cosmic-greeter.service || true
+    fi
+    if systemctl list-unit-files cosmic-greeter-daemon.service &>/dev/null && \
+       ! systemctl is-enabled --quiet cosmic-greeter-daemon.service 2>/dev/null; then
+        echo "--> Enabling cosmic-greeter-daemon.service..."
+        run_root systemctl enable cosmic-greeter-daemon.service || true
+    fi
+fi
+
+# Deploy Surface Go 3 hardware DKMS fixes, UKI hid-multitouch drop-in, and WirePlumber
+# IPU3 camera rules from surface-RE (https://github.com/JValdivia23/surface-RE).
+run_target_user() {
+    if (( EUID == 0 )) && [ -n "$TARGET_USER" ] && [ "$TARGET_USER" != "root" ]; then
+        sudo -u "$TARGET_USER" -- "$@"
+    else
+        "$@"
+    fi
+}
+
+SURFACE_RE_REPO="${SURFACE_RE_REPO:-https://github.com/JValdivia23/surface-RE.git}"
+SURFACE_RE_DIR="${SURFACE_RE_DIR:-$TARGET_HOME/Work/surface-RE}"
+SURFACE_RE_GO3="$SURFACE_RE_DIR/devices/surface-go-3"
+
+if [ ! -d "$SURFACE_RE_GO3" ] && [ -n "$TARGET_HOME" ] && [ -d "$TARGET_HOME" ]; then
+    if command -v git >/dev/null 2>&1; then
+        echo "--> Cloning surface-RE hardware fixes into $SURFACE_RE_DIR..."
+        run_target_user mkdir -p "$(dirname "$SURFACE_RE_DIR")"
+        run_target_user git clone --depth 1 "$SURFACE_RE_REPO" "$SURFACE_RE_DIR" || \
+            echo "    Warning: Failed to clone $SURFACE_RE_REPO; skipping surface-RE DKMS setup." >&2
+    else
+        echo "    Warning: git not found; skipping surface-RE DKMS setup." >&2
+    fi
+fi
+
+if [ -d "$SURFACE_RE_GO3" ]; then
+    # 1. WirePlumber IPU3 camera rules (hide raw CIO2/IMGU V4L2 nodes, label libcamera streams)
+    wp_src="$SURFACE_RE_GO3/camera-ipu3/configs/wireplumber/52-surface-go3-ipu3.conf"
+    if [ -f "$wp_src" ] && [ -n "$TARGET_HOME" ] && [ -d "$TARGET_HOME" ]; then
+        wp_dst="$TARGET_HOME/.config/wireplumber/wireplumber.conf.d/52-surface-go3-ipu3.conf"
+        if [ ! -f "$wp_dst" ] || ! cmp -s "$wp_src" "$wp_dst"; then
+            echo "--> Installing WirePlumber IPU3 camera config ($wp_dst)..."
+            run_target_user install -d -m 755 "$(dirname "$wp_dst")"
+            run_target_user install -m 644 "$wp_src" "$wp_dst"
+        fi
+    fi
+
+    # 2. Force DKMS hid-multitouch into initramfs/UKI (sorts after surface_device_modules.conf)
+    mkinit_src="$SURFACE_RE_GO3/hid-multitouch/mkinitcpio.conf.d/zz-surface-go3-hid-multitouch.conf"
+    if [ -f "$mkinit_src" ]; then
+        if install_root_file 644 /etc/mkinitcpio.conf.d/zz-surface-go3-hid-multitouch.conf < "$mkinit_src"; then
+            uki_rebuild_needed=true
+        fi
+    fi
+
+    # 3. Install Surface Go 3 DKMS kernel modules (cameras, hid-multitouch, i2c-hid, ucsi-acpi)
+    KVER="$(uname -r)"
+    if command -v dkms >/dev/null 2>&1 && [ -d "/lib/modules/$KVER/build" ]; then
+        for dkms_spec in \
+            "surface-go3-cameras:0.1.0:camera-ipu3/dkms" \
+            "surface-go3-hid-multitouch:0.1.0:hid-multitouch" \
+            "surface-go3-i2c-hid:0.1.0:i2c-hid" \
+            "surface-go3-ucsi-acpi:0.1.0:ucsi-acpi"; do
+            IFS=':' read -r dkms_name dkms_ver dkms_rel <<< "$dkms_spec"
+            dkms_src="$SURFACE_RE_GO3/$dkms_rel"
+            dkms_dest="/usr/src/${dkms_name}-${dkms_ver}"
+            [ -f "$dkms_src/dkms.conf" ] || continue
+
+            if [ -d "$dkms_dest" ] && dkms status -m "$dkms_name" -v "$dkms_ver" -k "$KVER" 2>/dev/null | grep -q 'installed'; then
+                echo "    DKMS $dkms_name/$dkms_ver already installed for $KVER."
+                continue
+            fi
+
+            echo "--> Installing DKMS module $dkms_name/$dkms_ver for $KVER..."
+            if [ ! -d "$dkms_dest" ]; then
+                run_root install -d -m 755 "$dkms_dest"
+                if command -v rsync >/dev/null 2>&1; then
+                    run_root rsync -a \
+                        --exclude='*.o' --exclude='*.ko' --exclude='*.cmd' --exclude='*.mod*' \
+                        --exclude='modules.order' --exclude='Module.symvers' --exclude='mkinitcpio.conf.d' \
+                        "$dkms_src/" "$dkms_dest/"
+                else
+                    run_root cp -a "$dkms_src/." "$dkms_dest/"
+                    run_root rm -rf "$dkms_dest/mkinitcpio.conf.d"
+                    run_root find "$dkms_dest" -type f \( -name '*.o' -o -name '*.ko' -o -name '*.cmd' -o -name '*.mod*' -o -name 'modules.order' -o -name 'Module.symvers' \) -delete
+                fi
+            fi
+
+            if ! dkms status -m "$dkms_name" -v "$dkms_ver" 2>/dev/null | grep -q "$dkms_name"; then
+                run_root dkms add -m "$dkms_name" -v "$dkms_ver"
+            fi
+            run_root dkms install -m "$dkms_name" -v "$dkms_ver" -k "$KVER"
+            if [ "$dkms_name" = "surface-go3-hid-multitouch" ]; then
+                uki_rebuild_needed=true
+            fi
+        done
+    else
+        echo "    Notice: dkms or kernel headers (/lib/modules/$KVER/build) not found; skipping Surface Go 3 DKMS build."
+    fi
+fi
+
 if [ "$dbus_changed" = true ]; then
     echo "--> Reloading D-Bus configuration..."
     run_root systemctl reload dbus || true
@@ -628,6 +756,9 @@ fi
 if [ "$udev_changed" = true ]; then
     echo "--> Reloading udev rules..."
     run_root udevadm control --reload-rules || true
+    if [ "$cosmic_udev_changed" = true ]; then
+        run_root udevadm trigger --subsystem-match=input --action=change || true
+    fi
 fi
 
 if [ "$iio_udev_changed" = true ]; then
@@ -659,6 +790,11 @@ if [ "$rapl_changed" = true ] || { [ -r /sys/class/powercap/intel-rapl:0/constra
     fi
     run_root udevadm trigger --subsystem-match=powercap --action=add || true
     run_root udevadm settle || true
+fi
+
+if [ "$uki_rebuild_needed" = true ] && command -v limine-mkinitcpio >/dev/null 2>&1; then
+    echo "--> Rebuilding Limine UKI for Surface Go 3 DKMS hid-multitouch..."
+    run_root limine-mkinitcpio || true
 fi
 
 if [ "$pstore_changed" = true ] && command -v limine-update >/dev/null 2>&1; then

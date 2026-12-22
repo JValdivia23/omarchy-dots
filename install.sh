@@ -489,6 +489,26 @@ install_packages_from_files() {
             if pacman -Q "$pkg" &>/dev/null; then
                 continue
             fi
+
+            # Expand pacman package groups (e.g. cosmic) into official repo members
+            local group_members=()
+            mapfile -t group_members < <(pacman -Sgq "$pkg" 2>/dev/null || true)
+            if [ ${#group_members[@]} -gt 0 ]; then
+                local member
+                for member in "${group_members[@]}"; do
+                    [ -z "$member" ] && continue
+                    if [ -n "${seen_pkgs[$member]:-}" ]; then
+                        continue
+                    fi
+                    seen_pkgs["$member"]=1
+                    if ! pacman -Q "$member" &>/dev/null; then
+                        file_missing=$((file_missing + 1))
+                        missing_repo_pkgs+=("$member")
+                    fi
+                done
+                continue
+            fi
+
             file_missing=$((file_missing + 1))
             if pacman -Si "$pkg" &>/dev/null; then
                 missing_repo_pkgs+=("$pkg")
@@ -998,6 +1018,17 @@ SUBSYSTEM=="misc", KERNEL=="uinput", TAG+="uaccess", OPTIONS+="static_node=uinpu
                 echo "    Enabled edgepad.service"
             fi
         fi
+        if [ -f "$HOME/.config/systemd/user/cosmic-touch-hold-click.service" ]; then
+            echo "--> Activating cosmic-touch-hold-click.service..."
+            if [ "$DRY_RUN" = true ]; then
+                echo "    [dry-run] systemctl --user daemon-reload"
+                echo "    [dry-run] systemctl --user enable --now cosmic-touch-hold-click.service"
+            else
+                systemctl --user daemon-reload || true
+                systemctl --user enable --now cosmic-touch-hold-click.service || true
+                echo "    Enabled cosmic-touch-hold-click.service"
+            fi
+        fi
         if [ -f "$HOME/.config/systemd/user/omarchy-aether-cycler.timer" ]; then
             echo "--> Activating omarchy-aether-cycler.timer..."
             if [ "$DRY_RUN" = true ]; then
@@ -1170,6 +1201,9 @@ echo "     hyprctl reload"
 if [[ "$ACTIVE_PROFILES" =~ surface ]] && [[ ! "$ACTIVE_PROFILES" =~ surface-go3 ]]; then
     echo "  2. Test active Surface hardware daemons:"
     echo "     systemctl status surface-dtx-daemon iptsd 2>/dev/null || true"
+elif [[ "$ACTIVE_PROFILES" =~ surface-go3 ]] && [ ! -f /etc/cosmic-pin ]; then
+    echo "  2. Configure tablet PIN unlock + greeter OSK + passwordless LUKS boot:"
+    echo "     cosmic-tablet-pin"
 fi
 echo "  3. Download/sync JValdivia23/walls and index for Aether:"
 echo "     omarchy-sync-wallpapers"

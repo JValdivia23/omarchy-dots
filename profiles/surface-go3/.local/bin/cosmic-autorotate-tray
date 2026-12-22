@@ -1,0 +1,583 @@
+#!/usr/bin/env python3
+"""COSMIC top-bar Tablet Controls (Auto-Rotate + Auto OSK + SW_TABLET_MODE) for Surface Go 3."""
+
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+import re
+import signal
+import struct
+import subprocess
+import sys
+import threading
+from pathlib import Path
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("AyatanaAppIndicator3", "0.1")
+gi.require_version("GUdev", "1.0")
+from gi.repository import AyatanaAppIndicator3, Gio, GLib, Gtk, GUdev  # noqa: E402
+
+OUTPUT_NAME = os.environ.get("COSMIC_AUTOROTATE_OUTPUT", "eDP-1")
+STATE_FILE = Path.home() / ".config" / "cosmic-autorotate" / "state.json"
+COSMIC_OSK_DIR = Path.home() / ".local" / "state" / "cosmic" / "com.system76.CosmicOSK" / "v1"
+LOCK_FILE = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "cosmic-autorotate-tray.lock"
+
+SENSOR_TO_TRANSFORM = {
+    "normal": "normal",
+    "left-up": "rotate90",
+    "bottom-up": "rotate180",
+    "right-up": "rotate270",
+}
+
+PHYSICAL_KB_BUSES = {"usb", "bluetooth", "i8042", "ps2", "i2c", "spi"}
+SURFACE_TYPE_COVER_ID = ("045e", "09b5")
+TABLET_SWITCH_NAME = "Intel HID switches"
+
+# Linux input event constants (64-bit)
+EV_SW = 0x05
+SW_TABLET_MODE = 0x01
+EVIOCGSW_8 = (2 << 30) | (8 << 16) | (ord("E") << 8) | 0x1B
+INPUT_EVENT_STRUCT = struct.Struct("llHHi")
+
+ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
+RANDR_LOCK = threading.Lock()
+
+
+def log(msg: str) -> None:
+    print(f"[cosmic-tablet] {msg}", flush=True)
+
+
+def write_cosmic_bool(directory: Path, key: str, value: bool) -> bool:
+    """Atomically write a RON boolean value to a libcosmic state/config key. Returns True if changed."""
+    directory.mkdir(parents=True, exist_ok=True)
+    target = directory / key
+    content = "true" if value else "false"
+    try:
+        if target.exists() and target.read_text(encoding="utf-8").strip() == content:
+            return False
+    except Exception:
+        pass
+    tmp = directory / f".{key}.tmp.{os.getpid()}"
+    tmp.write_text(content, encoding="utf-8")
+    os.replace(tmp, target)
+    return True
+
+
+def read_output_state(output: str) -> dict[str, str] | None:
+    """Parse current width, height, refresh, scale, and transform from cosmic-randr list."""
+    try:
+        res = subprocess.run(
+            ["cosmic-randr", "list"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=True,
+        )
+    except Exception as exc:
+        log(f"cosmic-randr list failed: {exc}")
+        return None
+
+    in_target = False
+    info: dict[str, str] = {}
+    clean_stdout = ANSI_RE.sub("", res.stdout)
+    for raw in clean_stdout.splitlines():
+        line = raw.strip()
+        if not raw.startswith(" ") and line:
+            in_target = line.startswith(f"{output} ")
+            continue
+        if not in_target:
+            continue
+        if line.startswith("Scale:"):
+            pct = line.split(":", 1)[1].strip().rstrip("%")
+            try:
+                info["scale"] = f"{float(pct) / 100.0:g}"
+            except ValueError:
+                pass
+        elif line.startswith("Transform:"):
+            info["transform"] = line.split(":", 1)[1].strip()
+        elif "(current)" in line:
+            m = re.match(r"(\d+)x(\d+)\s*@\s*([\d.]+)\s*Hz", line)
+            if m:
+                info["width"], info["height"], info["refresh"] = m.groups()
+    return info if "width" in info and "height" in info else None
+
+
+def apply_transform(output: str, transform: str) -> bool:
+    """Apply display transform via cosmic-randr while preserving current mode and scale."""
+    with RANDR_LOCK:
+        info = read_output_state(output)
+        if not info:
+            log(f"could not parse output state for {output}")
+            return False
+        if info.get("transform") == transform:
+            return True
+
+        cmd = [
+            "cosmic-randr",
+            "mode",
+            output,
+            info["width"],
+            info["height"],
+            "--transform",
+            transform,
+        ]
+        if "refresh" in info:
+            cmd.extend(["--refresh", info["refresh"]])
+        if "scale" in info:
+            cmd.extend(["--scale", info["scale"]])
+
+        try:
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
+            if res.returncode != 0:
+                log(f"cosmic-randr failed ({res.returncode}): {res.stderr.strip()}")
+                return False
+            log(f"rotated {output} -> {transform}")
+            return True
+        except Exception as exc:
+            log(f"cosmic-randr exception: {exc}")
+            return False
+
+
+def find_tablet_switch_dev() -> str | None:
+    """Locate the /dev/input/event* node for Intel HID switches (SW_TABLET_MODE)."""
+    for name_path in sorted(Path("/sys/class/input").glob("event*/device/name")):
+        try:
+            if name_path.read_text(encoding="utf-8").strip() == TABLET_SWITCH_NAME:
+                ev = name_path.parent.parent.name
+                return f"/dev/input/{ev}"
+        except Exception:
+            continue
+    return None
+
+
+class TabletControlsTray:
+    def __init__(self) -> None:
+        state = self._load_state()
+        self.enabled: bool = state["enabled"]
+        self.auto_osk: bool = state["auto_osk"]
+        self.last_sensor_transform: str | None = None
+        self._updating_menu = False
+        self._sensor_proxy: Gio.DBusProxy | None = None
+        self._tablet_mode_switch = False
+        self._switch_fd: int | None = None
+        self._last_state_key: tuple[bool, bool, bool, bool] | None = None
+        self._udev_pending_id: int = 0
+        self._has_usable_kb = True
+        self._stay_awake = False
+        self._screensaver_cookie: int | None = None
+        self._logind_inhibit_fd: int | None = None
+
+        self.indicator = AyatanaAppIndicator3.Indicator.new(
+            "cosmic-autorotate-tray",
+            self._icon_name(),
+            AyatanaAppIndicator3.IndicatorCategory.HARDWARE,
+        )
+        self.indicator.set_status(AyatanaAppIndicator3.IndicatorStatus.ACTIVE)
+        self.indicator.set_title("Tablet Controls")
+
+        self.menu = Gtk.Menu()
+
+        # --- Rotation section ---
+        self.toggle_item = Gtk.CheckMenuItem(label="Auto-Rotate")
+        self.toggle_item.set_active(self.enabled)
+        self.toggle_item.connect("toggled", self._on_toggle_item)
+        self.menu.append(self.toggle_item)
+
+        self.menu.append(Gtk.SeparatorMenuItem())
+
+        for label, transform in (
+            ("Landscape (Normal)", "normal"),
+            ("Portrait Left (90°)", "rotate90"),
+            ("Portrait Right (270°)", "rotate270"),
+            ("Inverted (180°)", "rotate180"),
+        ):
+            item = Gtk.MenuItem(label=label)
+            item.connect("activate", self._on_manual_rotate, transform)
+            self.menu.append(item)
+
+        # --- On-Screen Keyboard section ---
+        self.menu.append(Gtk.SeparatorMenuItem())
+
+        self.auto_osk_item = Gtk.CheckMenuItem(label="Auto On-Screen Keyboard")
+        self.auto_osk_item.set_active(self.auto_osk)
+        self.auto_osk_item.connect("toggled", self._on_toggle_auto_osk)
+        self.menu.append(self.auto_osk_item)
+
+        self.kb_status_item = Gtk.MenuItem(label="Keyboard: Checking...")
+        self.kb_status_item.set_sensitive(False)
+        self.menu.append(self.kb_status_item)
+
+        show_osk_item = Gtk.MenuItem(label="Show / Hide Keyboard")
+        show_osk_item.connect("activate", self._on_toggle_osk_now)
+        self.menu.append(show_osk_item)
+
+        # --- Stay Awake (Caffeine) section ---
+        self.menu.append(Gtk.SeparatorMenuItem())
+
+        self.stay_awake_item = Gtk.CheckMenuItem(label="Stay Awake (Caffeine)")
+        self.stay_awake_item.set_active(False)
+        self.stay_awake_item.connect("toggled", self._on_toggle_stay_awake)
+        self.menu.append(self.stay_awake_item)
+
+        self.menu.show_all()
+        self.indicator.set_menu(self.menu)
+        self.indicator.set_secondary_activate_target(self.toggle_item)
+
+        self._setup_sensor_proxy()
+        self._setup_tablet_switch()
+        self._setup_udev_monitor()
+
+    def _icon_name(self) -> str:
+        return "rotation-allowed-symbolic" if self.enabled else "rotation-locked-symbolic"
+
+    def _load_state(self) -> dict[str, bool]:
+        defaults = {"enabled": True, "auto_osk": True}
+        try:
+            data = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+            return {
+                "enabled": bool(data.get("enabled", True)),
+                "auto_osk": bool(data.get("auto_osk", True)),
+            }
+        except Exception:
+            return defaults
+
+    def _save_state(self) -> None:
+        try:
+            STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+            STATE_FILE.write_text(
+                json.dumps({"enabled": self.enabled, "auto_osk": self.auto_osk}) + "\n",
+                encoding="utf-8",
+            )
+        except Exception:
+            pass
+
+    def _apply_async(self, transform: str) -> None:
+        threading.Thread(target=apply_transform, args=(OUTPUT_NAME, transform), daemon=True).start()
+
+    # --- Rotation handlers ---
+    def set_enabled(self, value: bool, apply_now: bool = True) -> None:
+        self.enabled = value
+        self._save_state()
+        self.indicator.set_icon_full(self._icon_name(), "Auto-Rotate On" if value else "Auto-Rotate Locked")
+        self._updating_menu = True
+        try:
+            if self.toggle_item.get_active() != value:
+                self.toggle_item.set_active(value)
+        finally:
+            self._updating_menu = False
+        log(f"auto-rotate {'enabled' if value else 'locked'}")
+        if value and apply_now and self.last_sensor_transform:
+            self._apply_async(self.last_sensor_transform)
+
+    def _on_toggle_item(self, widget: Gtk.CheckMenuItem) -> None:
+        if self._updating_menu:
+            return
+        self.set_enabled(widget.get_active(), apply_now=True)
+
+    def _on_manual_rotate(self, _widget: Gtk.MenuItem, transform: str) -> None:
+        self.set_enabled(False, apply_now=False)
+        self._apply_async(transform)
+
+    # --- SW_TABLET_MODE (fold-back switch) ---
+    def _setup_tablet_switch(self) -> None:
+        dev_path = find_tablet_switch_dev()
+        if not dev_path:
+            log("tablet switch device not found")
+            return
+        try:
+            fd = os.open(dev_path, os.O_RDONLY | os.O_NONBLOCK)
+            buf = bytearray(8)
+            fcntl.ioctl(fd, EVIOCGSW_8, buf, True)
+            self._tablet_mode_switch = bool(buf[0] & (1 << SW_TABLET_MODE))
+            self._switch_fd = fd
+            GLib.io_add_watch(fd, GLib.IO_IN, self._on_switch_readable)
+            log(f"watching {dev_path} ({TABLET_SWITCH_NAME}), SW_TABLET_MODE={int(self._tablet_mode_switch)}")
+        except Exception as exc:
+            log(f"could not open {dev_path}: {exc}")
+
+    def _on_switch_readable(self, fd: int, _condition: GLib.IOCondition) -> bool:
+        try:
+            data = os.read(fd, INPUT_EVENT_STRUCT.size * 16)
+        except BlockingIOError:
+            return True
+        except OSError as exc:
+            log(f"tablet switch read error: {exc}")
+            return False
+
+        changed = False
+        for offset in range(0, len(data) - INPUT_EVENT_STRUCT.size + 1, INPUT_EVENT_STRUCT.size):
+            _sec, _usec, ev_type, code, value = INPUT_EVENT_STRUCT.unpack_from(data, offset)
+            if ev_type == EV_SW and code == SW_TABLET_MODE:
+                new_val = bool(value)
+                if new_val != self._tablet_mode_switch:
+                    self._tablet_mode_switch = new_val
+                    changed = True
+        if changed:
+            log(f"SW_TABLET_MODE changed -> {int(self._tablet_mode_switch)}")
+            self._sync_keyboard_osk(force_log=True)
+        return True
+
+    # --- OSK & physical keyboard detection ---
+    def _setup_udev_monitor(self) -> None:
+        self._udev_client = GUdev.Client.new(["input"])
+        self._udev_client.connect("uevent", self._on_udev_event)
+        self._sync_keyboard_osk(force_log=True)
+
+    def _on_udev_event(self, _client: GUdev.Client, action: str, device: GUdev.Device) -> None:
+        if action not in ("add", "remove", "change"):
+            return
+        dev_file = device.get_device_file() or ""
+        if not dev_file.startswith("/dev/input/event"):
+            return
+        if self._udev_pending_id:
+            GLib.source_remove(self._udev_pending_id)
+        self._udev_pending_id = GLib.timeout_add(250, self._on_udev_debounced)
+
+    def _on_udev_debounced(self) -> bool:
+        self._udev_pending_id = 0
+        self._sync_keyboard_osk()
+        return False
+
+    def _detect_physical_keyboards(self) -> tuple[bool, list[str]]:
+        has_type_cover = False
+        external_kbs: list[str] = []
+        for dev in self._udev_client.query_by_subsystem("input"):
+            dev_file = dev.get_device_file() or ""
+            if not dev_file.startswith("/dev/input/event"):
+                continue
+            if dev.get_property("ID_INPUT_KEYBOARD") != "1":
+                continue
+            bus = (dev.get_property("ID_BUS") or "").lower()
+            if bus not in PHYSICAL_KB_BUSES:
+                continue
+            vid = (dev.get_property("ID_VENDOR_ID") or "").lower()
+            pid = (dev.get_property("ID_MODEL_ID") or "").lower()
+            if (vid, pid) == SURFACE_TYPE_COVER_ID:
+                has_type_cover = True
+            else:
+                model = dev.get_property("ID_MODEL") or dev.get_property("NAME") or os.path.basename(dev_file)
+                external_kbs.append(f"{model} ({bus})")
+        return has_type_cover, external_kbs
+
+    def _sync_keyboard_osk(self, force_log: bool = False) -> None:
+        has_type_cover, external_kbs = self._detect_physical_keyboards()
+        has_external = len(external_kbs) > 0
+        has_usable_kb = has_external or (has_type_cover and not self._tablet_mode_switch)
+        self._has_usable_kb = has_usable_kb
+
+        state_key = (has_type_cover, has_external, self._tablet_mode_switch, self.auto_osk)
+        changed = state_key != self._last_state_key
+        self._last_state_key = state_key
+
+        osk_mode = "OSK On Text Tap" if self.auto_osk else "OSK Manual Only"
+        if has_external:
+            self.kb_status_item.set_label("Keyboard: External (OSK Off)")
+        elif has_type_cover and not self._tablet_mode_switch:
+            self.kb_status_item.set_label("Keyboard: Type Cover (OSK Off)")
+        elif has_type_cover and self._tablet_mode_switch:
+            self.kb_status_item.set_label(f"Keyboard: Folded Back ({osk_mode})")
+        else:
+            self.kb_status_item.set_label(f"Keyboard: Detached ({osk_mode})")
+
+        ime_should_be_on = self.auto_osk and (not has_usable_kb)
+        try:
+            write_cosmic_bool(COSMIC_OSK_DIR, "ime_activation", ime_should_be_on)
+            if has_usable_kb:
+                write_cosmic_bool(COSMIC_OSK_DIR, "always_shown", False)
+        except Exception as exc:
+            log(f"failed writing CosmicOSK state: {exc}")
+
+        if changed or force_log:
+            log(
+                f"type_cover={has_type_cover} folded={self._tablet_mode_switch} "
+                f"external={external_kbs} -> CosmicOSK ime_activation={ime_should_be_on}"
+            )
+
+    def _on_toggle_auto_osk(self, widget: Gtk.CheckMenuItem) -> None:
+        self.auto_osk = widget.get_active()
+        self._save_state()
+        self._sync_keyboard_osk(force_log=True)
+
+    def _on_toggle_osk_now(self, _widget: Gtk.MenuItem) -> None:
+        cur = False
+        try:
+            cur = (COSMIC_OSK_DIR / "always_shown").read_text(encoding="utf-8").strip() == "true"
+        except Exception:
+            pass
+        new_val = not cur
+        try:
+            write_cosmic_bool(COSMIC_OSK_DIR, "always_shown", new_val)
+            log(f"manual CosmicOSK always_shown={new_val}")
+        except Exception as exc:
+            log(f"failed toggling CosmicOSK always_shown: {exc}")
+
+    # --- Stay Awake (Caffeine) ---
+    def _on_toggle_stay_awake(self, widget: Gtk.CheckMenuItem) -> None:
+        self._set_stay_awake(widget.get_active())
+
+    def _set_stay_awake(self, enable: bool) -> None:
+        if enable == self._stay_awake:
+            return
+        self._stay_awake = enable
+        if enable:
+            try:
+                bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+                res = bus.call_sync(
+                    "org.freedesktop.ScreenSaver",
+                    "/org/freedesktop/ScreenSaver",
+                    "org.freedesktop.ScreenSaver",
+                    "Inhibit",
+                    GLib.Variant("(ss)", ("cosmic-tablet-controls", "Stay Awake enabled")),
+                    GLib.VariantType("(u)"),
+                    Gio.DBusCallFlags.NONE,
+                    2000,
+                    None,
+                )
+                self._screensaver_cookie = res.unpack()[0]
+            except Exception as exc:
+                log(f"ScreenSaver.Inhibit failed: {exc}")
+
+            try:
+                sys_bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+                _res, fd_list = sys_bus.call_with_unix_fd_list_sync(
+                    "org.freedesktop.login1",
+                    "/org/freedesktop/login1",
+                    "org.freedesktop.login1.Manager",
+                    "Inhibit",
+                    GLib.Variant("(ssss)", ("idle:sleep", "COSMIC Tablet Controls", "Stay Awake enabled", "block")),
+                    GLib.VariantType("(h)"),
+                    Gio.DBusCallFlags.NONE,
+                    2000,
+                    None,
+                    None,
+                )
+                if fd_list is not None and fd_list.get_length() > 0:
+                    self._logind_inhibit_fd = fd_list.steal_fds()[0]
+            except Exception as exc:
+                log(f"login1.Inhibit failed: {exc}")
+
+            log(f"stay-awake enabled (screensaver_cookie={self._screensaver_cookie}, logind_fd={self._logind_inhibit_fd})")
+        else:
+            self._release_stay_awake()
+            log("stay-awake disabled")
+
+    def _release_stay_awake(self) -> None:
+        if self._screensaver_cookie is not None:
+            try:
+                bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+                bus.call_sync(
+                    "org.freedesktop.ScreenSaver",
+                    "/org/freedesktop/ScreenSaver",
+                    "org.freedesktop.ScreenSaver",
+                    "UnInhibit",
+                    GLib.Variant("(u)", (self._screensaver_cookie,)),
+                    None,
+                    Gio.DBusCallFlags.NONE,
+                    2000,
+                    None,
+                )
+            except Exception:
+                pass
+            self._screensaver_cookie = None
+
+        if self._logind_inhibit_fd is not None:
+            try:
+                os.close(self._logind_inhibit_fd)
+            except OSError:
+                pass
+            self._logind_inhibit_fd = None
+
+    # --- Sensor D-Bus handlers ---
+    def _setup_sensor_proxy(self) -> None:
+        try:
+            self._sensor_proxy = Gio.DBusProxy.new_for_bus_sync(
+                Gio.BusType.SYSTEM,
+                Gio.DBusProxyFlags.NONE,
+                None,
+                "net.hadess.SensorProxy",
+                "/net/hadess/SensorProxy",
+                "net.hadess.SensorProxy",
+                None,
+            )
+            self._sensor_proxy.connect("g-properties-changed", self._on_sensor_properties_changed)
+            self._sensor_proxy.connect("notify::g-name-owner", self._on_sensor_owner_changed)
+            self._claim_accelerometer()
+        except Exception as exc:
+            log(f"failed to connect to SensorProxy: {exc}")
+
+    def _claim_accelerometer(self) -> None:
+        if not self._sensor_proxy or not self._sensor_proxy.get_name_owner():
+            return
+        try:
+            self._sensor_proxy.call_sync(
+                "ClaimAccelerometer", None, Gio.DBusCallFlags.NONE, 2000, None
+            )
+            val = self._sensor_proxy.get_cached_property("AccelerometerOrientation")
+            if val is not None:
+                self._handle_orientation(val.unpack())
+            log("claimed iio-sensor-proxy accelerometer via D-Bus")
+        except Exception as exc:
+            log(f"ClaimAccelerometer failed: {exc}")
+
+    def _on_sensor_owner_changed(self, proxy: Gio.DBusProxy, _pspec: object) -> None:
+        if proxy.get_name_owner():
+            self._claim_accelerometer()
+
+    def _on_sensor_properties_changed(
+        self, _proxy: Gio.DBusProxy, changed: GLib.Variant, _invalidated: list[str]
+    ) -> None:
+        props = changed.unpack()
+        if "AccelerometerOrientation" in props:
+            self._handle_orientation(props["AccelerometerOrientation"])
+
+    def _handle_orientation(self, orientation: str) -> None:
+        transform = SENSOR_TO_TRANSFORM.get(orientation)
+        if not transform:
+            return
+        log(f"sensor orientation: {orientation} -> {transform}")
+        self.last_sensor_transform = transform
+        if self.enabled:
+            self._apply_async(transform)
+
+    def _on_quit(self, _widget: Gtk.MenuItem | None = None) -> None:
+        self._release_stay_awake()
+        if self._switch_fd is not None:
+            try:
+                os.close(self._switch_fd)
+            except OSError:
+                pass
+        if self._sensor_proxy and self._sensor_proxy.get_name_owner():
+            try:
+                self._sensor_proxy.call_sync(
+                    "ReleaseAccelerometer", None, Gio.DBusCallFlags.NONE, 1000, None
+                )
+            except Exception:
+                pass
+        Gtk.main_quit()
+
+
+def main() -> int:
+    lock_fd = open(LOCK_FILE, "w", encoding="utf-8")
+    try:
+        fcntl.flock(lock_fd.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return 0
+
+    app = TabletControlsTray()
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, lambda: (app._on_quit(), False)[1])
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: (app._on_quit(), False)[1])
+    GLib.unix_signal_add(
+        GLib.PRIORITY_DEFAULT,
+        signal.SIGUSR1,
+        lambda: (app.set_enabled(not app.enabled, apply_now=True), True)[1],
+    )
+    Gtk.main()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

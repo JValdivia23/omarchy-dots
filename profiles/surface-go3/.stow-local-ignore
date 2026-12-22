@@ -6,5 +6,6 @@
 ^sddm
 ^system
 ^\.stow-local-ignore$
+^\.core-exclude$
 ^__pycache__
 \.pyc$

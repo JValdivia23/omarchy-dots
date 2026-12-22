@@ -6,3 +6,10 @@ libmbim
 libqmi
 iio-sensor-proxy
 keyd
+cosmic
+libpam_pwdfile
+whois
+python-gobject
+libayatana-appindicator
+dkms
+linux-omarchy-headers

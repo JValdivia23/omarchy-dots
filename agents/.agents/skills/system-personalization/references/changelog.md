@@ -2,6 +2,154 @@
 
 A dated log of all package changes, configurations, script modifications, and hardware upgrades.
 
+## [surface-go3 / 2.55.0] - 2026-12-22
+### Added
+- **Reinstall Readiness for `surface-go3` (`install.sh`, `profiles/surface-go3/`)** *(Device-Specific Setting + General Installer Support)*:
+  - Added pacman package-group expansion (`pacman -Sgq`) to `install_packages_from_files()` in `install.sh` so package groups like `cosmic` resolve cleanly into official repo batches instead of falling through to AUR.
+  - Added `cosmic`, `libpam_pwdfile`, `whois` (`mkpasswd`), `python-gobject`, `libayatana-appindicator`, `dkms`, and `linux-omarchy-headers` to `profiles/surface-go3/packages.txt`.
+  - Wired `install.sh` to enable `cosmic-touch-hold-click.service` when stowed and remind about running `cosmic-tablet-pin` on `surface-go3` installs missing `/etc/cosmic-pin`.
+  - Updated `profiles/surface-go3/setup.sh` to deploy `70-surface-go3-tablet-switch.rules` and `70-surface-go3-touch-uaccess.rules`, enable `cosmic-greeter.service` + `cosmic-greeter-daemon.service` (disabling `greetd`/`sddm` without disrupting an active session), and automate `JValdivia23/surface-RE` hardware bring-up (clone if missing, WirePlumber `52-surface-go3-ipu3.conf`, `/etc/mkinitcpio.conf.d/zz-surface-go3-hid-multitouch.conf`, all 4 DKMS modules `surface-go3-{cameras,hid-multitouch,i2c-hid,ucsi-acpi}/0.1.0`, and `limine-mkinitcpio` UKI rebuild when needed), while keeping existing Denial/SDDM blocks intact.
+
+### Fixed
+- **Portable User Unit Paths (`profiles/surface-go3/.config/systemd/user/`)**:
+  - Replaced hardcoded `/home/user/.local/bin/...` `ExecStart=` paths with `%h/.local/bin/...` in `cosmic-autorotate-tray.service` and `cosmic-touch-hold-click.service`.
+
+### Verification
+- `bash -n ~/dotfiles/install.sh ~/dotfiles/profiles/surface-go3/setup.sh` passed cleanly.
+- `~/dotfiles/install.sh --dry-run </dev/null` expanded the `cosmic` group (all 15 items in `profiles/surface-go3/packages.txt` reported installed) and verified `cosmic-touch-hold-click.service` activation.
+- `systemctl --user daemon-reload` validated the `%h/` unit files cleanly.
+
+## [surface-go3 / 2.54.0] - 2026-12-22
+### Removed
+- **Disabled EdgePad Across All Sessions on `surface-go3`** *(Device-Specific Setting)*:
+  - Stopped and disabled `edgepad.service` (`systemctl --user disable --now edgepad.service`), removing `~/.config/systemd/user/graphical-session.target.wants/edgepad.service` and `~/.config/systemd/user/edgepad.service`.
+  - Added `.config/systemd/user/edgepad.service` to `profiles/surface-go3/.core-exclude` so `~/dotfiles/install.sh` neither re-stows the unit nor re-enables/starts it on `surface-go3`, while keeping `core/` untouched for other machines.
+  - Intentionally kept `/etc/udev/rules.d/70-edgepad.rules` and `/etc/modules-load.d/uinput.conf` in place because `cosmic-touch-hold-click.service` relies on the `/dev/uinput` `uaccess` ACL (`user:user:rw-`).
+
+### Verification
+- `~/dotfiles/install.sh --only-stow </dev/null` and `systemctl --user daemon-reload` left `~/.config/systemd/user/edgepad.service` and `graphical-session.target.wants/edgepad.service` absent (`inactive` / `not-found`, no running `edgepad` daemon).
+- `~/dotfiles/install.sh --dry-run </dev/null` confirmed Stow passes `--ignore=\.config/systemd/user/edgepad\.service$` for `core`.
+- `cosmic-touch-hold-click.service` remains `active` and `getfacl /dev/uinput` retains `user:user:rw-`.
+
+## [surface-go3 / 2.53.0] - 2026-12-22
+### Fixed
+- **COSMIC Battery Applet `NaN%` Keyboard Backlight (`surface-go3`)** *(Universal Upstream Package Fix; triggered on `surface-go3` because Type Cover `045e:09b5` exposes no `/sys/class/leds/*kbd_backlight*` node)*:
+  - Diagnosed `cosmic-applet-battery` (`cosmic-applets 1:1.12.0-1`) displaying `NaN%` (`0 / 0`) because `upower 1.91.5-1` still exported `/org/freedesktop/UPower/KbdBacklight` with `NativePath = ""`, `GetBrightness() = 0`, and `GetMaxBrightness() = 0` while `cosmic-settings-daemon` correctly reported `KeyboardBrightness = -1`.
+  - Downloaded `upower-1.91.6-1-x86_64.pkg.tar.zst` (+ `.sig`) from Arch `extra` (full-trust PGP signature from Jan Alexander Steffens `heftig@archlinux.org`; identical dependencies and `libupower-glib.so=3-64` ABI to `1.91.5-1`), installed it via `pkexec pacman -U`, restarted `upower.service`, and restarted `cosmic-applet-battery` (`1725` -> `34781`).
+  - Documented the issue in `references/gotchas/25-cosmic-upower-kbd-backlight-nan.md` and indexed it in `references/gotchas/INDEX.md`.
+  - Note: `stable-mirror.omarchy.org` was still on the 2026-12-04 snapshot (`upower 1.91.5-1`); future `omarchy update` runs will reconcile once the mirror advances to `>= 1.91.6-1`.
+
+### Verification
+- `pacman -Q upower` reported `upower 1.91.6-1`; `systemctl is-active upower.service` returned `active` with no errors in `journalctl -u upower`.
+- `busctl tree org.freedesktop.UPower` no longer lists `/org/freedesktop/UPower/KbdBacklight` and `GetMaxBrightness` returns `Object does not exist at path “/org/freedesktop/UPower/KbdBacklight”`.
+
+## [surface-go3 / 2.52.0] - 2026-12-22
+### Changed
+- **Refreshed `system-personalization` Skill & Probing Scripts for `surface-go3`** *(Device-Specific Snapshot + General Script Improvement)*:
+  - Updated `agents/.agents/skills/system-personalization/scripts/init-skill.sh` to match `install.sh`'s `surface-go3` auto-detection, probe displays via `cosmic-randr list` (ANSI-stripped) when `HYPRLAND_INSTANCE_SIGNATURE` is unset, report active session/compositor/`display-manager.service`/installed `/usr/share/wayland-sessions/` (flagging when `plasma.desktop` lacks `org.kde.plasma.desktop`), detect `ELAN`/Surface/HID input devices, include COSMIC/Plasma/Droidloom/ArtCraft/streaming packages and active system/user services, and report Hyprland errors as N/A when Hyprland is not running.
+  - Fixed the PCI GPU regex in both `scripts/init-skill.sh` and `scripts/snapshot.sh` from `vga|3d` to `(VGA compatible|3D|Display) controller` so Intel's `Non-VGA unclassified device` Sensor Hub is no longer reported as a GPU.
+  - Updated `SKILL.md.template` to replace the stale `(e.g. 3000x2000 scale 2)` note and record `Plasma Mobile` vs. absent `plasma-desktop` under `surface-go3` session preferences.
+  - Re-ran `init-skill.sh` to regenerate `SKILL.md`, `references/hardware.md`, and `references/current-state.md` from live `surface-go3` state (`Omarchy 4.6.1`, kernel `7.3.10-1-omarchy`, `Intel(R) Core(TM) i3-10100Y CPU @ 1.30GHz`, `Intel Corporation UHD Graphics 615`, `eDP-1 (1920x1280@60Hz, scale 1.5)`, `surface-go3, laptop`).
+  - Added missing `03-surface-go3-scaling-and-touch.md` entry to `references/gotchas/INDEX.md` and symlinked `profiles/surface-go3/gotchas/12-cosmic-touch-segmented-button-hold-click.md` into `~/.agents/skills/system-personalization/references/gotchas/`.
+
+### Verification
+- `bash -n` passed on `init-skill.sh` and `snapshot.sh`; `init-skill.sh` auto-detected `surface-go3, laptop`, `UHD Graphics 615`, `eDP-1 (1920x1280@60Hz, scale 1.5)`, and `cosmic-greeter.service` cleanly.
+
+## [surface-go3 / 2.51.0] - 2026-12-20
+### Added
+- **Droidloom Native Wayland Android Runtime with Google Apps (`surface-go3`)** *(Device-Specific Setting)*:
+  - Added `/etc/pacman.d/droidloom.conf` (`[droidloom]`, `SigLevel = Never`, `https://denialwm.github.io/droidloom/x86_64` with GitHub Releases `CacheServer`) and appended `Include = /etc/pacman.d/droidloom.conf` to `/etc/pacman.conf` (backup at `/etc/pacman.conf.droidloom.bak`).
+  - Installed `droidloom-runtime` (`0.1.0-67`), `droidloom-image` (`0.1.0-67`), `droidloom-base` (`0.1.0-65`), `droidloom-gapps` (`4.9.20260513-65`), `android-tools` (`37.0.0.p1-1`), and `fmt` (`12.2.0-1`) via `pacman -S --needed`.
+  - Initialized Droidloom via `droidloomctl start` as user `user` (UID 1000): created `/etc/droidloom/{cell.json,runtime.env,package-state.json}`, `/etc/polkit-1/rules.d/49-droidloom.rules`, and `/var/lib/droidloom/users/1000/data`, enabled `droidloom.service` (user session autostart), and configured native Intel GPU (`i915`, `/dev/dri/renderD128` Mesa) rendering on top of `linux-omarchy`'s built-in `CONFIG_ANDROID_BINDER_IPC_RUST=y`.
+- **Aurora Store in Droidloom & Sober (Roblox for Linux) (`surface-go3`)** *(Device-Specific Setting)*:
+  - Installed Aurora Store (`com.aurora.store`, versionCode `76` from F-Droid) into Droidloom via `droidloomctl install` for anonymous Play Store APK downloads.
+  - Added Flathub user remote (`--user`) and installed **Sober** (`org.vinegarhq.Sober` `1.8.0`) as a user Flatpak (`~/.local/share/flatpak/exports/share/applications/org.vinegarhq.Sober.desktop`) for native x86-64 Roblox on Linux.
+
+### Verification
+- `droidloomctl start` reported `Droidloom is running; Android is ready` with native Intel GPU Mesa rendering (`GPU forwarding is off`).
+- `droidloomctl applications` listed `Play Store` (`com.android.vending`), `Aurora Store` (`com.aurora.store`), `Settings` (`com.android.settings`), and `Files` (`com.android.documentsui`), with matching `droidloom-*.desktop` launchers generated in `~/.local/share/applications/` for COSMIC.
+- `flatpak list --app` confirmed `Sober` (`org.vinegarhq.Sober 1.8.0`, `user`) with its exported desktop launcher.
+
+## [surface-go3 / 2.50.0] - 2026-12-20
+### Added
+- **Per-Profile Core Stow Exclusions (`install.sh`, `profiles/surface-go3/.core-exclude`)** *(Device-Specific Setting + General Installer Support)*:
+  - Added `.core-exclude` support in `install.sh` (ignored by Stow via `^\.core-exclude$`) so active profiles can exclude specific `core/` relative paths from being stowed (both GNU Stow `--ignore` and native symlink fallback) and unlink any already-stowed matching symlinks from `$HOME`.
+  - Added `profiles/surface-go3/.core-exclude` (and ignored it in `profiles/surface-go3/.stow-local-ignore`) to exclude `.local/share/applications/{XH,PH,Hanime}.desktop`, `.local/share/applications/icons/{XH,Phub,Hanime}.png`, and `.local/bin/xh-launch` on `surface-go3` while leaving `core/` intact for other machines.
+
+### Removed
+- **Adult Web Apps & Container Data on `surface-go3`** *(Device-Specific Setting)*:
+  - Unlinked `~/.local/share/applications/{XH,PH,Hanime}.desktop`, `~/.local/share/applications/icons/{XH,Phub,Hanime}.png`, and `~/.local/bin/xh-launch` on `surface-go3` and refreshed the local desktop database (`update-desktop-database`).
+  - Deleted the shared Brave container profile `~/.config/brave-webapps/containers/diagnostics`.
+  - Removed stale `app:XH.desktop`, `app:PH.desktop`, and `app:Hanime.desktop` entries from `~/.config/denia-home/layout.json`.
+
+### Verification
+- Ran `bash -n ~/dotfiles/install.sh` and `~/dotfiles/install.sh --only-stow` on `surface-go3`: confirmed none of the excluded symlinks are recreated, `~/.config/brave-webapps/containers/diagnostics` is absent, `~/.config/denia-home/layout.json` is clean, and `dotfiles/core/` remains untouched for other machines.
+
+## [surface-go3 / 2.49.0] - 2026-12-20
+### Added
+- **Tablet PIN Unlock & Passwordless Boot Helper (`surface-go3`)** *(Device-Specific Setting)*:
+  - Installed `libpam_pwdfile` (`2.0-2`, Arch `extra`) for SHA-512 hashed PIN authentication via `/etc/cosmic-pin` (`root:root`, `0600`).
+  - Added interactive setup/management script `profiles/surface-go3/.local/bin/cosmic-tablet-pin` (symlinked to `~/.local/bin/cosmic-tablet-pin`) supporting `setup`, `--change-pin`, and `--disable`:
+    - Configures `/etc/pam.d/login` (backing up to `/etc/pam.d/login.bak`) with `pam_faillock.so preauth` + `pam_pwdfile.so pwdfile=/etc/cosmic-pin` (`sufficient`) before `system-local-login`, so COSMIC login/lock screens accept either the PIN or full password while `sudo`/`pkexec`/SSH still require the full password.
+    - Enables `cosmic-osk` (`always_shown` + `ime_activation`) for the `cosmic-greeter` user (`/var/lib/cosmic-greeter/.config/cosmic/com.system76.CosmicOSK/v1/`).
+    - Invokes `omarchy-setup-security-passwordless-login always` so LUKS unlocks silently at boot while preserving Omarchy's Limine/snapshot hooks.
+- **COSMIC Desktop Wayland Session (`surface-go3`)** *(Device-Specific Setting)*:
+  - Installed the full `cosmic` package group (`1:1.12.0-1`, 30 group members / 49 packages total including `cosmic-session`, `cosmic-comp`, `cosmic-osk`, `cosmic-panel`, `cosmic-store`, `cosmic-terminal`, `cosmic-files`, `cosmic-viewer`, `cosmic-player`, `cosmic-text-editor`, `cosmic-monitor`, `cosmic-theme-bundles`, `cosmic-wallpapers`, and `xdg-desktop-portal-cosmic`) via `pkexec pacman -S --needed --noconfirm cosmic`.
+  - Added `/usr/share/wayland-sessions/cosmic.desktop` (`Exec=/usr/bin/start-cosmic`), leaving `/etc/greetd/config.toml` and the modified `linux-omarchy` (`7.3.10-1-omarchy`) UKI/Surface Go 3 initcpio hooks intact.
+- **COSMIC Short-Hold Touch-to-Click Helper (`surface-go3`)** *(Device-Specific Setting)*:
+  - Added passive `ELAN9038` short-hold (`350 ms`) → rotation-aware `/dev/uinput` absolute pointer `BTN_LEFT` click helper `profiles/surface-go3/.local/bin/cosmic-touch-hold-click` (symlinked to `~/.local/bin/cosmic-touch-hold-click`), COSMIC-gated user service `profiles/surface-go3/.config/systemd/user/cosmic-touch-hold-click.service` (enabled & started), and udev rule `profiles/surface-go3/system/70-surface-go3-touch-uaccess.rules` installed to `/etc/udev/rules.d/70-surface-go3-touch-uaccess.rules` (`TAG+="uaccess"`, numbered `< 73-seat-late.rules`).
+  - Documented the `libcosmic` `segmented_button` / `nav_bar` touch highlight-only bug and fix in `profiles/surface-go3/gotchas/12-cosmic-touch-segmented-button-hold-click.md`.
+- **COSMIC Top-Bar Tablet Controls — Auto-Rotate & Auto OSK (`surface-go3`)** *(Device-Specific Setting)*:
+  - Added `profiles/surface-go3/.local/bin/cosmic-autorotate-tray` (symlinked to `~/.local/bin/cosmic-autorotate-tray`), user systemd unit `profiles/surface-go3/.config/systemd/user/cosmic-autorotate-tray.service` (symlinked to `~/.config/systemd/user/cosmic-autorotate-tray.service`, ordered after `com.system76.CosmicStatusNotifierWatcher.service`), and COSMIC-only autostart `profiles/surface-go3/.config/autostart/cosmic-autorotate-tray.desktop` (`OnlyShowIn=COSMIC;` → `systemctl --user start cosmic-autorotate-tray.service`).
+  - Uses `AyatanaAppIndicator3` (`rotation-allowed-symbolic` / `rotation-locked-symbolic`) in COSMIC's top-bar Status Area with a unified menu: **Auto-Rotate** toggle (persisted in `~/.config/cosmic-autorotate/state.json`), manual orientation overrides, **Auto On-Screen Keyboard** toggle, live keyboard status, manual **Show / Hide Keyboard** toggle, and a **Stay Awake (Caffeine)** toggle (`org.freedesktop.ScreenSaver.Inhibit` + `org.freedesktop.login1.Manager.Inhibit("idle:sleep")`, always off on fresh boot).
+  - Watches `net.hadess.SensorProxy` over D-Bus → `cosmic-randr` (ANSI-stripped, preserving scale & refresh) for auto-rotation, `GUdev` (`input` subsystem) for physical keyboards (`045e:09b5` Surface Type Cover vs external USB/Bluetooth), and `SW_TABLET_MODE` on `Intel HID switches` (via `profiles/surface-go3/system/70-surface-go3-tablet-switch.rules` → `/etc/udev/rules.d/70-surface-go3-tablet-switch.rules`, `TAG+="uaccess"`) to atomically toggle `~/.local/state/cosmic/com.system76.CosmicOSK/v1/ime_activation` (`false` when an external keyboard or unfolded Type Cover is active, `true` when detached or folded back; `always_shown` toggled via manual Show/Hide menu item and cleared when a physical keyboard is attached).
+  - Added COSMIC-only systemd user drop-in `profiles/surface-go3/.config/systemd/user/omarchy-fcitx5.service.d/no-cosmic.conf` (`ConditionEnvironment=!XDG_CURRENT_DESKTOP=COSMIC`) so `fcitx5` does not steal Wayland's `zwp_input_method_v2` slot from `cosmic-osk` inside COSMIC while remaining active in Hyprland.
+
+### Changed
+- **Switched Display Manager to `cosmic-greeter` & Set COSMIC as Default Session (`surface-go3`)** *(Device-Specific Setting)*:
+  - Disabled `greetd.service` (Omarchy password-only splash greeter) and enabled `cosmic-greeter.service` + `cosmic-greeter-daemon.service` (`/etc/systemd/system/display-manager.service` → `cosmic-greeter.service`) to provide a Wayland session selector (COSMIC, Hyprland, Plasma, etc.) across reboots without modifying `/etc/greetd/config.toml`.
+  - Documented in `SKILL.md` and `SKILL.md.template` that **COSMIC** is intentionally kept as the default desktop session on `surface-go3` because tablet mode is desired (with Hyprland remaining selectable in `cosmic-greeter`).
+
+### Removed
+- **Denial Wayland Compositor (`surface-go3`)** *(Device-Specific Setting)*:
+  - Removed `denial` (`0.7.5-1`) and `denial-flutter-engine` (`1:0.7.5-1`) along with unneeded dependencies (`zenity`, `xdg-desktop-portal-wlr`, `rtkit`, `adobe-source-han-sans-cn-fonts`; ~199.9 MiB freed) via `pkexec pacman -Rns --noconfirm denial denial-flutter-engine`.
+  - Removed `/usr/share/wayland-sessions/denial.desktop`.
+
+### Verification
+- Verified `/usr/share/wayland-sessions/cosmic.desktop` exists and `/usr/share/wayland-sessions/denial.desktop` is removed.
+- Confirmed `/etc/greetd/config.toml` remains unchanged (`omarchy-login` greeter) and `mkinitcpio` rebuilt the `linux-omarchy` UKI with `surface_device_modules.conf` and `zz-surface-go3-hid-multitouch.conf`.
+
+## [surface-go3 / 2.48.0] - 2026-11-25
+### Added
+- **Plasma Mobile SDDM Wayland Session (`surface-go3`)** *(Device-Specific Setting)*:
+  - Installed `plasma-mobile` (`6.8.1-1`), `plasma-settings` (`26.08.2-1`), `kscreen` (`6.8.1-1`), and `bluedevil` (`1:6.8.1-1`) via `pkexec pacman -S` (132 packages total).
+  - Added `/usr/share/wayland-sessions/plasma-mobile.desktop` (`Plasma Mobile`) and `/usr/share/wayland-sessions/plasma.desktop` (`Plasma (Wayland)`), selectable in SDDM (`surface-go3-chooser`) under **Other sessions**.
+
+### Verification
+- Verified `/usr/share/wayland-sessions/plasma-mobile.desktop` (`startplasmamobile`) and `/usr/share/wayland-sessions/plasma.desktop` (`startplasma-wayland`) exist.
+- Confirmed XDG portal isolation: `~/.config/xdg-desktop-portal/hyprland-portals.conf` and `/usr/share/xdg-desktop-portal/hyprland-portals.conf` remain intact alongside `/usr/share/xdg-desktop-portal/kde-portals.conf`.
+
+## [surface-go3 / 2.45.0] - 2026-11-21
+### Fixed
+- **Restored Bar Vitals (`osesantos.vitals`) & Custom Bar Layout (`core/.config/omarchy/shell.json`)**:
+  - Restored `~/dotfiles/core/.config/omarchy/shell.json` from `HEAD` via `git -C ~/dotfiles checkout -- core/.config/omarchy/shell.json` after it was overwritten with the stock Omarchy default at `2026-11-21 12:28`, bringing back `osesantos.vitals` (`cpu`, `memory`, `sensors`), `jairo.bar` (`locked: true`, `background: "none"`), `jairo.minimized-windows`, `com.omastorm.radar`, `superwhisper.panel`, `omarchy.media`, custom `omarchy.elsewhen` cities, and `typecraft.omacast`.
+  - Ran `omarchy restart shell` to reload `jairo.bar` and the restored widget layout cleanly.
+
+### Verification
+- `omarchy plugin validate ~/.config/omarchy/plugins/osesantos.vitals` passed cleanly.
+- `omarchy-shell shell debugBarGeometry` confirmed all three `osesantos.vitals` widgets in `bar.layout.left` are `visible: true` (`width: 59`, `51`, `51`, `height: 26`) alongside `superwhisper.panel` in `tray`.
+
+## [surface-go3 / 2.44.0] - 2026-11-21
+### Added
+- **Universal Polkit <-> Omarchy Passwordless Sudo Bridge (System-Wide)**:
+  - Added `/usr/local/bin/omarchy-polkit-sync` to mirror active Omarchy sudoers grants (`/etc/sudoers.d/99-omarchy-{permanent-,}nopasswd-*`) into `/run/omarchy-polkit-nopasswd/<user>` (`root:polkitd`, `0640`), storing either `permanent` or the `NOTAFTER` UTC timestamp.
+  - Added and enabled `/etc/systemd/system/omarchy-polkit-sync.path` (`PathChanged=/etc/sudoers.d`) and `/etc/systemd/system/omarchy-polkit-sync.service` so enable, renew, disable, timer expiry, and reboot states stay synced automatically.
+  - Added `/etc/polkit-1/rules.d/49-omarchy-nopasswd-sudo.rules` allowing all Polkit actions (including `pkexec`) without a password while the user's Omarchy passwordless sudo grant is active and unexpired (`Date.now() < NOTAFTER` or `permanent`), with zero modifications to `polkit.service` hardening or Omarchy package files.
+
+### Verification
+- Enabled and started `omarchy-polkit-sync.service` and `omarchy-polkit-sync.path` (`active (waiting)`), confirmed `/run/omarchy-polkit-nopasswd/user` (`root:polkitd`, `0640`) mirrored `20261122193438Z`.
+- Ran `pkexec /usr/bin/id`: returned `uid=0(root) gid=0(root) groups=0(root)` immediately with no password prompt and zero errors in `journalctl -u polkit.service`.
+
 ## [2.83.0] - 2026-12-21
 ### Changed
 - **Shared `mise` Config / `node` Bump (universal)**: Bumped `node` from `26.8.1` to `26.15.1` in `core/.config/mise/config.toml` via `MISE_MINIMUM_RELEASE_AGE=0 mise upgrade --bump`.

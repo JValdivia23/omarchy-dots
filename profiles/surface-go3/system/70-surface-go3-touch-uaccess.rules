@@ -1,0 +1,3 @@
+# Allow active desktop user session to passively read Surface Go 3 touchscreen
+# for COSMIC short-hold-to-click helper (no root daemon required).
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="ELAN9038:00 04F3:2A1C", TAG+="uaccess"

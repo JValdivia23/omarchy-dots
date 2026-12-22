@@ -1,0 +1,364 @@
+#!/usr/bin/env python3
+"""Passive ELAN9038 short-hold -> left mouse click helper for COSMIC on Surface Go 3.
+
+Watches the Surface Go 3 touchscreen (ELAN9038) without grabbing it so native
+touch taps, scrolling, pinch-to-zoom, and stylus input remain untouched.
+
+When a single finger stays stationary on the screen for HOLD_MS (default 350 ms),
+this daemon queries the current display transform via `cosmic-randr` and emits a
+real absolute pointer move + BTN_LEFT click via /dev/uinput. This works around
+libcosmic's segmented_button / nav_bar widgets (e.g. COSMIC Settings sidebar)
+not activating on wl_touch events.
+"""
+
+from __future__ import annotations
+
+import errno
+import fcntl
+import glob
+import logging
+import math
+import os
+import re
+import select
+import signal
+import struct
+import subprocess
+import sys
+import time
+
+TARGET_NAME = os.environ.get("COSMIC_TOUCH_DEVICE_NAME", "ELAN9038:00 04F3:2A1C")
+OUTPUT_NAME = os.environ.get("COSMIC_TOUCH_OUTPUT", "eDP-1")
+HOLD_SECONDS = float(os.environ.get("COSMIC_TOUCH_HOLD_MS", "350")) / 1000.0
+MAX_MOVE_FRACTION = float(os.environ.get("COSMIC_TOUCH_MAX_MOVE_FRACTION", "0.025"))
+
+# Linux input constants (x86_64)
+EV_SYN = 0x00
+EV_KEY = 0x01
+EV_ABS = 0x03
+
+SYN_REPORT = 0
+BTN_LEFT = 0x110
+BTN_RIGHT = 0x111
+BTN_MIDDLE = 0x112
+BTN_TOUCH = 0x14A
+
+ABS_X = 0x00
+ABS_Y = 0x01
+ABS_MT_SLOT = 0x2F
+ABS_MT_POSITION_X = 0x35
+ABS_MT_POSITION_Y = 0x36
+ABS_MT_TRACKING_ID = 0x39
+
+INPUT_PROP_DIRECT = 0x01
+
+INPUT_EVENT_FMT = "llHHi"
+INPUT_EVENT_SIZE = struct.calcsize(INPUT_EVENT_FMT)
+
+# ioctl constants (x86_64)
+UI_SET_EVBIT = 0x40045564
+UI_SET_KEYBIT = 0x40045565
+UI_SET_ABSBIT = 0x40045567
+UI_SET_PROPBIT = 0x4004556E
+UI_DEV_SETUP = 0x405C5503
+UI_ABS_SETUP = 0x401C5504
+UI_DEV_CREATE = 0x5501
+UI_DEV_DESTROY = 0x5502
+BUS_VIRTUAL = 0x06
+
+EVIOCGABS_BASE = 0x80184540
+AXIS_MAX = 10000
+
+ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
+
+_running = True
+
+
+def _stop(_signum: int, _frame: object) -> None:
+    global _running
+    _running = False
+
+
+def read_abs_range(fd: int, code: int, default_max: int) -> tuple[int, int]:
+    try:
+        buf = bytearray(24)
+        fcntl.ioctl(fd, EVIOCGABS_BASE + code, buf)
+        _val, minimum, maximum, _fuzz, _flat, _res = struct.unpack("6i", buf)
+        if maximum > minimum:
+            return minimum, maximum
+    except OSError:
+        pass
+    return 0, default_max
+
+
+def find_touchscreen_event() -> str | None:
+    for name_path in sorted(glob.glob("/sys/class/input/event*/device/name")):
+        try:
+            with open(name_path, "r", encoding="utf-8", errors="ignore") as f:
+                if f.read().strip() == TARGET_NAME:
+                    ev = name_path.split("/")[4]
+                    dev = f"/dev/input/{ev}"
+                    if os.path.exists(dev):
+                        return dev
+        except OSError:
+            continue
+    return None
+
+
+def get_output_transform(output: str) -> str:
+    """Read current transform for `output` from cosmic-randr list."""
+    try:
+        res = subprocess.run(
+            ["cosmic-randr", "list"],
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=True,
+        )
+    except Exception as exc:
+        logging.debug("cosmic-randr list failed: %s", exc)
+        return "normal"
+
+    in_target = False
+    clean = ANSI_RE.sub("", res.stdout)
+    for raw in clean.splitlines():
+        line = raw.strip()
+        if not raw.startswith(" ") and line:
+            in_target = line.startswith(f"{output} ")
+            continue
+        if in_target and line.startswith("Transform:"):
+            return line.split(":", 1)[1].strip().lower()
+    return "normal"
+
+
+def physical_to_logical(px: float, py: float, transform: str) -> tuple[float, float]:
+    """Map physical normalized panel coords (px, py) to logical output coords (u, v)."""
+    px = max(0.0, min(1.0, px))
+    py = max(0.0, min(1.0, py))
+    t = (transform or "normal").lower()
+    if t in ("90", "rotate90", "rotate-90"):
+        return py, 1.0 - px
+    if t in ("180", "rotate180", "rotate-180"):
+        return 1.0 - px, 1.0 - py
+    if t in ("270", "rotate270", "rotate-270"):
+        return 1.0 - py, px
+    return px, py
+
+
+class VirtualAbsolutePointer:
+    def __init__(self) -> None:
+        self.fd = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK)
+        for ev in (EV_SYN, EV_KEY, EV_ABS):
+            fcntl.ioctl(self.fd, UI_SET_EVBIT, ev)
+        for key in (BTN_LEFT, BTN_RIGHT, BTN_MIDDLE):
+            fcntl.ioctl(self.fd, UI_SET_KEYBIT, key)
+        fcntl.ioctl(self.fd, UI_SET_PROPBIT, INPUT_PROP_DIRECT)
+        for code in (ABS_X, ABS_Y):
+            fcntl.ioctl(self.fd, UI_SET_ABSBIT, code)
+            abs_setup = struct.pack("HH6i", code, 0, 0, 0, AXIS_MAX, 0, 0, 0)
+            fcntl.ioctl(self.fd, UI_ABS_SETUP, abs_setup)
+
+        name = b"Surface Go 3 Touch Hold Click".ljust(80, b"\x00")
+        setup = struct.pack("4H80sI", BUS_VIRTUAL, 0x1D6B, 0x0106, 1, name, 0)
+        fcntl.ioctl(self.fd, UI_DEV_SETUP, setup)
+        fcntl.ioctl(self.fd, UI_DEV_CREATE)
+        logging.info("Created virtual absolute pointer (uinput)")
+
+    def _emit(self, events: list[tuple[int, int, int]]) -> None:
+        now = time.time()
+        sec = int(now)
+        usec = int((now - sec) * 1_000_000)
+        payload = b"".join(
+            struct.pack(INPUT_EVENT_FMT, sec, usec, etype, code, val)
+            for etype, code, val in events
+        )
+        os.write(self.fd, payload)
+
+    def click_normalized(self, u: float, v: float) -> None:
+        ax = int(round(max(0.0, min(1.0, u)) * AXIS_MAX))
+        ay = int(round(max(0.0, min(1.0, v)) * AXIS_MAX))
+        # Move pointer first so compositor updates hover/focus target
+        self._emit(
+            [
+                (EV_ABS, ABS_X, ax),
+                (EV_ABS, ABS_Y, ay),
+                (EV_SYN, SYN_REPORT, 0),
+            ]
+        )
+        time.sleep(0.015)
+        self._emit(
+            [
+                (EV_KEY, BTN_LEFT, 1),
+                (EV_SYN, SYN_REPORT, 0),
+            ]
+        )
+        time.sleep(0.025)
+        self._emit(
+            [
+                (EV_KEY, BTN_LEFT, 0),
+                (EV_SYN, SYN_REPORT, 0),
+            ]
+        )
+
+    def close(self) -> None:
+        try:
+            fcntl.ioctl(self.fd, UI_DEV_DESTROY)
+        except OSError:
+            pass
+        try:
+            os.close(self.fd)
+        except OSError:
+            pass
+
+
+def watch_device(dev_path: str, pointer: VirtualAbsolutePointer) -> None:
+    fd = os.open(dev_path, os.O_RDONLY | os.O_NONBLOCK)
+    try:
+        min_x, max_x = read_abs_range(fd, ABS_MT_POSITION_X, 4095)
+        min_y, max_y = read_abs_range(fd, ABS_MT_POSITION_Y, 4095)
+        span_x = max(1, max_x - min_x)
+        span_y = max(1, max_y - min_y)
+        logging.info(
+            "Watching %s (X:%d..%d Y:%d..%d, hold=%.0fms)",
+            dev_path,
+            min_x,
+            max_x,
+            min_y,
+            max_y,
+            HOLD_SECONDS * 1000,
+        )
+
+        current_slot = 0
+        active_slots: dict[int, int] = {}
+        slot_pos: dict[int, list[int]] = {}
+
+        # Hold candidate state
+        hold_slot: int | None = None
+        hold_start: float = 0.0
+        hold_start_xy: tuple[float, float] | None = None
+        hold_cur_xy: tuple[float, float] | None = None
+        hold_cancelled = False
+        hold_fired = False
+
+        def reset_hold() -> None:
+            nonlocal hold_slot, hold_start, hold_start_xy, hold_cur_xy, hold_cancelled, hold_fired
+            hold_slot = None
+            hold_start = 0.0
+            hold_start_xy = None
+            hold_cur_xy = None
+            hold_cancelled = False
+            hold_fired = False
+
+        while _running:
+            timeout = 0.25
+            if hold_slot is not None and not hold_cancelled and not hold_fired:
+                remaining = (hold_start + HOLD_SECONDS) - time.monotonic()
+                if remaining <= 0:
+                    if hold_cur_xy is not None:
+                        px, py = hold_cur_xy
+                        transform = get_output_transform(OUTPUT_NAME)
+                        u, v = physical_to_logical(px, py, transform)
+                        logging.info(
+                            "Hold click at phys=(%.3f, %.3f) transform=%s -> logical=(%.3f, %.3f)",
+                            px,
+                            py,
+                            transform,
+                            u,
+                            v,
+                        )
+                        pointer.click_normalized(u, v)
+                    hold_fired = True
+                    continue
+                timeout = min(timeout, remaining)
+
+            rlist, _, _ = select.select([fd], [], [], timeout)
+            if not rlist:
+                continue
+
+            try:
+                data = os.read(fd, INPUT_EVENT_SIZE * 64)
+            except OSError as exc:
+                if exc.errno in (errno.EAGAIN, errno.EWOULDBLOCK):
+                    continue
+                raise
+            if not data:
+                break
+
+            n = len(data) // INPUT_EVENT_SIZE
+            for i in range(n):
+                _sec, _usec, etype, code, val = struct.unpack_from(
+                    INPUT_EVENT_FMT, data, i * INPUT_EVENT_SIZE
+                )
+
+                if etype == EV_ABS:
+                    if code == ABS_MT_SLOT:
+                        current_slot = val
+                    elif code == ABS_MT_TRACKING_ID:
+                        if val >= 0:
+                            active_slots[current_slot] = val
+                            slot_pos.setdefault(current_slot, [min_x, min_y])
+                            if len(active_slots) == 1 and hold_slot is None:
+                                hold_slot = current_slot
+                                hold_start = time.monotonic()
+                                hold_cancelled = False
+                                hold_fired = False
+                            elif len(active_slots) > 1:
+                                # Multi-touch cancels single-finger hold
+                                hold_cancelled = True
+                        else:
+                            active_slots.pop(current_slot, None)
+                            if not active_slots:
+                                reset_hold()
+                            elif current_slot == hold_slot:
+                                hold_cancelled = True
+                    elif code == ABS_MT_POSITION_X:
+                        pos = slot_pos.setdefault(current_slot, [min_x, min_y])
+                        pos[0] = val
+                    elif code == ABS_MT_POSITION_Y:
+                        pos = slot_pos.setdefault(current_slot, [min_x, min_y])
+                        pos[1] = val
+                elif etype == EV_KEY and code == BTN_TOUCH and val == 0:
+                    active_slots.clear()
+                    reset_hold()
+                elif etype == EV_SYN and code == SYN_REPORT:
+                    if hold_slot is not None and hold_slot in slot_pos and not hold_cancelled:
+                        rx, ry = slot_pos[hold_slot]
+                        px = (rx - min_x) / span_x
+                        py = (ry - min_y) / span_y
+                        if hold_start_xy is None:
+                            hold_start_xy = (px, py)
+                        hold_cur_xy = (px, py)
+                        dist = math.hypot(px - hold_start_xy[0], py - hold_start_xy[1])
+                        if dist > MAX_MOVE_FRACTION:
+                            hold_cancelled = True
+    finally:
+        os.close(fd)
+
+
+def main() -> int:
+    logging.basicConfig(level=logging.INFO, format="[cosmic-touch-hold-click] %(levelname)s %(message)s")
+    signal.signal(signal.SIGINT, _stop)
+    signal.signal(signal.SIGTERM, _stop)
+
+    pointer = VirtualAbsolutePointer()
+    try:
+        while _running:
+            dev = find_touchscreen_event()
+            if not dev:
+                time.sleep(2.0)
+                continue
+            try:
+                watch_device(dev, pointer)
+            except PermissionError:
+                logging.error("Permission denied reading %s (is uaccess rule installed?)", dev)
+                time.sleep(5.0)
+            except OSError as exc:
+                logging.warning("Input device error on %s: %s (retrying)", dev, exc)
+                time.sleep(1.5)
+    finally:
+        pointer.close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

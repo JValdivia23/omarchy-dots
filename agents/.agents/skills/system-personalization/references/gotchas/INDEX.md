@@ -34,6 +34,7 @@ These gotchas represent core operating guardrails across all installations runni
 | [`22-logitech-g903-hires-scroll-xwayland.md`](22-logitech-g903-hires-scroll-xwayland.md) | Logitech G903 LIGHTSPEED Scroll Wheel Broken in XWayland / Wayland (`REL_WHEEL_HI_RES`) | Input / Wayland / Hyprland | Universal (Logitech G903 LS) | Warning |
 | [`23-omarchy-background-reused-symlink-cache.md`](23-omarchy-background-reused-symlink-cache.md) | Reused Background Symlink Path Snaps Back to Cached Wallpaper | Display | Universal | Warning |
 | [`24-edgepad-inward-swipes.md`](24-edgepad-inward-swipes.md) | Inward swipes change brightness or volume after leaving the edge | Input | Universal (Laptops) | Warning |
+| [`25-cosmic-upower-kbd-backlight-nan.md`](25-cosmic-upower-kbd-backlight-nan.md) | COSMIC Battery Applet Keyboard Backlight Shows `NaN%` (UPower `1.91.5`) | Power / Wayland / System | Universal (COSMIC + UPower 1.91.5) | Info |
 
 ---
 
@@ -56,8 +57,10 @@ Hardware-specific workarounds live inside each profile directory under `profiles
 | [`07-fcitx5-wayland-virtual-keyboard.md`](07-fcitx5-wayland-virtual-keyboard.md) | Fcitx5 Wayland Virtual Keyboard Compatibility | Input / Wayland | Microsoft Surface | Info |
 | [`08-surface-book-usb-c-charging-quirks.md`](08-surface-book-usb-c-charging-quirks.md) | Surface Book USB-C Charging Deadlocks & Power Delivery Flapping | Hardware / Power | Microsoft Surface Book | Warning |
 | [`09-surface-kernel-limine-boot-default.md`](09-surface-kernel-limine-boot-default.md) | Surface Kernel Default Boot Order in Limine Bootloader | Hardware / System | Microsoft Surface | Warning |
+| [`03-surface-go3-scaling-and-touch.md`](../../../../../../profiles/surface-go3/gotchas/03-surface-go3-scaling-and-touch.md) | Microsoft Surface Go 3 Display Scaling & Touch Configuration | Display / Input | Microsoft Surface Go 3 (`surface-go3`) | Info |
 | [`10-surface-go3-type-cover-touchpad-suspend-wedge.md`](../../../../../../profiles/surface-go3/gotchas/10-surface-go3-type-cover-touchpad-suspend-wedge.md) | Surface Go 3 Type Cover Touchpad Wedged After Suspend/Resume | Hardware / Input / Power | Microsoft Surface Go 3 (`surface-go3`) | Warning |
 | [`11-surface-go3-iio-accel-buffer-suspend-stall.md`](../../../../../../profiles/surface-go3/gotchas/11-surface-go3-iio-accel-buffer-suspend-stall.md) | Surface Go 3 Intel ISH `accel_3d` IIO Buffer Stall After `s2idle` Resume | Hardware / Display / Power | Microsoft Surface Go 3 (`surface-go3`) | Warning |
+| [`12-cosmic-touch-segmented-button-hold-click.md`](../../../../../../profiles/surface-go3/gotchas/12-cosmic-touch-segmented-button-hold-click.md) | COSMIC `libcosmic` `segmented_button` / `nav_bar` Touch Highlight-Only Bug & Short-Hold Click Helper | Wayland / Input | Microsoft Surface Go 3 (`surface-go3`) | Warning |
 
 On fresh or standard desktop systems without a specialized profile, this directory remains clean with only the universal guardrails above.
 

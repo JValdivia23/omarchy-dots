@@ -90,7 +90,7 @@ echo "-> CPU:             $SYS_CPU"
 # --- 6. Probe GPU ---
 SYS_GPU=""
 if command -v lspci &>/dev/null; then
-    SYS_GPU=$(lspci 2>/dev/null | grep -i -E "vga|3d" | sed -e 's/.*controller: //;s/.*controller [0-9a-fA-F:]* //;s/ (rev .*//' | tr '\n' ';' | sed -e 's/;$//;s/;/ \/ /g' || true)
+    SYS_GPU=$(lspci 2>/dev/null | grep -iE "(VGA compatible|3D|Display) controller" | sed -e 's/.*controller: //;s/.*controller [0-9a-fA-F:]* //;s/ (rev .*//' | tr '\n' ';' | sed -e 's/;$//;s/;/ \/ /g' || true)
 fi
 if [ -z "$SYS_GPU" ]; then
     if [[ "${SYS_CPU,,}" =~ apple ]]; then
@@ -105,18 +105,52 @@ echo "-> GPU:             $SYS_GPU"
 SYS_RAM=$(free -h 2>/dev/null | awk '/Mem:/ {print $2}' || echo "Unknown")
 echo "-> Memory (RAM):    $SYS_RAM"
 
-# --- 8. Probe Primary Display ---
+# --- 8. Probe Primary Display & Monitor Details ---
 SYS_PRIMARY_DISPLAY=""
-if command -v hyprctl &>/dev/null && command -v jq &>/dev/null; then
-    SYS_PRIMARY_DISPLAY=$(hyprctl monitors -j 2>/dev/null | jq -r '.[0] | "\(.name) (\(.width)x\(.height)@\(.refreshRate | round)Hz, scale \(.scale))"' 2>/dev/null || true)
-fi
-if [ -z "$SYS_PRIMARY_DISPLAY" ] || [ "$SYS_PRIMARY_DISPLAY" = "null" ]; then
-    if command -v hyprctl &>/dev/null; then
-        SYS_PRIMARY_DISPLAY=$(hyprctl monitors 2>/dev/null | grep -E "Monitor" | head -n 1 | awk '{print $2}' || true)
+MONITOR_DETAILS=""
+if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && command -v hyprctl &>/dev/null; then
+    if command -v jq &>/dev/null; then
+        SYS_PRIMARY_DISPLAY=$(hyprctl monitors -j 2>/dev/null | jq -r '.[0] | "\(.name) (\(.width)x\(.height)@\(.refreshRate | round)Hz, scale \(.scale))"' 2>/dev/null || true)
+    fi
+    if [ -z "$SYS_PRIMARY_DISPLAY" ] || [ "$SYS_PRIMARY_DISPLAY" = "null" ]; then
+        SYS_PRIMARY_DISPLAY=$(hyprctl monitors 2>/dev/null | grep -E "^Monitor" | head -n 1 | awk '{print $2}' || true)
+    fi
+    MONITOR_DETAILS=$(hyprctl monitors 2>/dev/null | grep -E 'Monitor|[0-9]+x[0-9]+@|scale|transform|make|model|availableModes' || true)
+elif command -v cosmic-randr &>/dev/null; then
+    COSMIC_RANDR_RAW=$(cosmic-randr list 2>/dev/null | sed -E $'s/\x1B\\[[0-9;]*[mK]//g' || true)
+    if [ -n "$COSMIC_RANDR_RAW" ]; then
+        SYS_PRIMARY_DISPLAY=$(python3 -c '
+import re, sys
+text = sys.stdin.read()
+blocks = re.split(r"\n(?=\S)", text.strip())
+for block in blocks:
+    m_hdr = re.match(r"^(\S+)\s+\(enabled\)", block)
+    if not m_hdr:
+        continue
+    name = m_hdr.group(1)
+    m_mode = re.search(r"(\d+x\d+)\s*@\s*([\d.]+)\s*Hz.*\(current\)", block)
+    m_scale = re.search(r"Scale:\s*([\d.]+)%", block)
+    if m_mode:
+        res = m_mode.group(1)
+        hz = round(float(m_mode.group(2)))
+        if m_scale:
+            scale_val = float(m_scale.group(1)) / 100.0
+            scale_str = f"{scale_val:g}"
+            print(f"{name} ({res}@{hz}Hz, scale {scale_str})")
+        else:
+            print(f"{name} ({res}@{hz}Hz)")
+    else:
+        print(name)
+    break
+' <<< "$COSMIC_RANDR_RAW" || true)
+        MONITOR_DETAILS="$COSMIC_RANDR_RAW"
     fi
 fi
-if [ -z "$SYS_PRIMARY_DISPLAY" ]; then
+if [ -z "$SYS_PRIMARY_DISPLAY" ] || [ "$SYS_PRIMARY_DISPLAY" = "null" ]; then
     SYS_PRIMARY_DISPLAY="eDP-1 (Default Display)"
+fi
+if [ -z "$MONITOR_DETAILS" ]; then
+    MONITOR_DETAILS="Monitor details unavailable"
 fi
 echo "-> Primary Display: $SYS_PRIMARY_DISPLAY"
 
@@ -133,8 +167,10 @@ else
     if [[ "${SYS_PRODUCT_NAME,,}" =~ xps ]]; then
         DETECTED+=("xps")
     fi
-    # Check for Surface
-    if [[ "${SYS_PRODUCT_NAME,,}" =~ surface ]] || [[ "${SYS_KERNEL,,}" =~ surface ]]; then
+    # Check for Surface Go 3 vs general Surface (matches install.sh)
+    if [[ "${SYS_PRODUCT_NAME,,}" =~ surface\ go\ 3 ]]; then
+        DETECTED+=("surface-go3")
+    elif [[ "${SYS_PRODUCT_NAME,,}" =~ surface ]] || [[ "${SYS_KERNEL,,}" =~ surface ]]; then
         DETECTED+=("surface")
     fi
     # Check for Laptop vs Desktop
@@ -167,20 +203,24 @@ LSCPU_INFO=$(lscpu 2>/dev/null | grep -E "CPU max MHz|CPU min MHz|L3 cache" | se
 
 LSPCI_GPU_DETAILS=""
 if command -v lspci &>/dev/null; then
-    LSPCI_GPU_DETAILS=$(lspci -k 2>/dev/null | grep -A 2 -i -E "vga|3d" | sed 's/^/  /' || true)
+    LSPCI_GPU_DETAILS=$(lspci -k 2>/dev/null | grep -A 2 -iE "(VGA compatible|3D|Display) controller" | sed 's/^/  /' || true)
 fi
 
 DISK_INFO=$(df -h / /home 2>/dev/null || true)
 
-MONITOR_DETAILS=$(hyprctl monitors 2>/dev/null | grep -E 'Monitor|[0-9]+x[0-9]+@|scale|transform|make|model|availableModes' || echo "Monitor details unavailable")
-
 TOUCH_DETAILS=""
 if systemctl is-active --quiet "iptsd@dev-hidraw4" 2>/dev/null || systemctl is-active --quiet iptsd 2>/dev/null; then
-    TOUCH_DETAILS="- **Touchscreen**: Intel Precise Touch & Stylus Daemon (iptsd) active"
+    TOUCH_DETAILS="${TOUCH_DETAILS}- **Touchscreen**: Intel Precise Touch & Stylus Daemon (iptsd) active\n"
+fi
+if [ -r /proc/bus/input/devices ]; then
+    INPUT_MATCHES=$(grep -E '^N: Name=' /proc/bus/input/devices | sed -E 's/^N: Name="(.*)"$/\1/' | grep -iE 'ELAN|Microsoft Surface Keyboard|Intel HID switches' | awk '!seen[$0]++' || true)
+    while IFS= read -r devname; do
+        [ -n "$devname" ] && TOUCH_DETAILS="${TOUCH_DETAILS}- **Input Device**: \`$devname\`\n"
+    done <<< "$INPUT_MATCHES"
 fi
 
 DTX_DETAILS=""
-if [ -f /sys/class/dmi/id/product_name ] && grep -qi "surface" /sys/class/dmi/id/product_name 2>/dev/null; then
+if systemctl is-active --quiet surface-dtx-daemon 2>/dev/null; then
     LATCH_STAT=$(surface dtx get-latchstatus 2>/dev/null || echo "Supported via surface-dtx-daemon")
     DTX_DETAILS="- **Surface DTX Latch**: $LATCH_STAT"
 fi
@@ -235,9 +275,9 @@ $MONITOR_DETAILS
 \`\`\`
 
 ## Input Devices & Peripherals
-$TOUCH_DETAILS
-$DTX_DETAILS
+$(printf '%b' "$TOUCH_DETAILS")$([ -n "$DTX_DETAILS" ] && printf '%s\n' "$DTX_DETAILS")
 $(if [ -n "$BATTERY_INFO" ]; then
+    echo ""
     echo "### Batteries"
     echo -e "$BATTERY_INFO"
 fi)
@@ -245,11 +285,53 @@ EOF
 
 echo "--> Generating references/current-state.md..."
 
+# Precompute active session, display manager, and installed Wayland sessions
+SESSION_DESKTOP="${XDG_CURRENT_DESKTOP:-unknown}"
+COMPOSITOR_INFO=""
+if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && command -v hyprctl &>/dev/null; then
+    COMPOSITOR_INFO=$(hyprctl version 2>/dev/null | head -n 1 || echo "Hyprland (version query failed)")
+elif [[ "${SESSION_DESKTOP,,}" == *cosmic* ]] && command -v cosmic-comp &>/dev/null; then
+    COMPOSITOR_INFO=$(cosmic-comp --version 2>/dev/null | head -n 1 || echo "COSMIC (cosmic-comp)")
+else
+    COMPOSITOR_INFO="$SESSION_DESKTOP (${XDG_SESSION_TYPE:-unknown})"
+fi
+
+DISPLAY_MANAGER="none"
+if [ -L /etc/systemd/system/display-manager.service ] || [ -e /etc/systemd/system/display-manager.service ]; then
+    DM_TARGET=$(basename "$(readlink -f /etc/systemd/system/display-manager.service)")
+    DM_STATE=$(systemctl is-active "$DM_TARGET" 2>/dev/null || echo "unknown")
+    DISPLAY_MANAGER="\`$DM_TARGET\` (\`$DM_STATE\`)"
+fi
+
+WAYLAND_SESSIONS=""
+if [ -d /usr/share/wayland-sessions ]; then
+    for sfile in /usr/share/wayland-sessions/*.desktop; do
+        [ -f "$sfile" ] || continue
+        sbase=$(basename "$sfile")
+        sname=$(grep -m1 '^Name=' "$sfile" | cut -d= -f2- || echo "$sbase")
+        snote=""
+        if [ "$sbase" = "plasma.desktop" ] && [ ! -d /usr/share/plasma/shells/org.kde.plasma.desktop ]; then
+            snote=" — \`plasma-desktop\` not installed (missing \`org.kde.plasma.desktop\` shell)"
+        fi
+        WAYLAND_SESSIONS="${WAYLAND_SESSIONS}- \`$sbase\` — $sname$snote\n"
+    done
+fi
+
 # Precompute key packages
 PACKAGE_TABLE=""
-PACKAGES=(
-    "hyprland|Core Utility"
-    "omarchy|Core Utility"
+PACKAGE_SPECS=(
+    "omarchy|Core OS / Tooling"
+    "hyprland|Wayland Compositor"
+    "cosmic-session|COSMIC Desktop Session"
+    "cosmic-comp|COSMIC Wayland Compositor"
+    "cosmic-greeter|Display Manager / Session Chooser"
+    "plasma-mobile|KDE Plasma Mobile Shell"
+    "plasma-desktop|KDE Plasma Desktop Shell"
+    "plasma-workspace|Plasma Workspace"
+    "plasma-settings|Plasma Mobile Settings"
+    "systemsettings|KDE System Settings"
+    "kwin|KDE Wayland Compositor"
+    "sddm|Display Manager (inactive if another DM enabled)"
     "kitty|Terminal Emulator"
     "alacritty|Terminal Emulator"
     "foot|Terminal Emulator"
@@ -266,13 +348,17 @@ PACKAGES=(
     "wl-clipboard|Wayland Clipboard"
     "brightnessctl|Display Backlight Control"
     "btop|System Monitor"
-    "dolphin|File Manager"
+    "dolphin|KDE File Manager"
+    "konsole|KDE Terminal"
     "neovim|Text Editor"
     "lazygit|Git TUI"
     "surface-dtx-daemon-bin|Surface Tablet Detach Daemon"
     "iptsd|Intel Precise Touch & Stylus Daemon"
+    "libpam_pwdfile|PAM PIN Auth Helper"
     "fcitx5|Input Method Framework"
     "localsend|Local File Sharing"
+    "droidloom-runtime|Native Wayland Android Runtime"
+    "droidloom-gapps|Droidloom Google Apps"
     "superwhisper-bin|Voice Dictation"
     "omarchy-aether|Adaptive Wallpaper Theme Engine"
     "matugen|Material Color Generator"
@@ -288,9 +374,9 @@ PACKAGES=(
     "storytold-office|ArtCraft Office Suite Metapackage"
     "artcraft-launcher-bin|ArtCraft Office Suite Launcher"
 )
-for entry in "${PACKAGES[@]}"; do
-    pkg="${entry%%|*}"
-    purpose="${entry#*|}"
+for spec in "${PACKAGE_SPECS[@]}"; do
+    pkg="${spec%%|*}"
+    purpose="${spec#*|}"
     ver=$(pacman -Q "$pkg" 2>/dev/null | awk '{print $2}' || true)
     if [ -n "$ver" ]; then
         PACKAGE_TABLE="${PACKAGE_TABLE}| ${pkg} | ${ver} | ${purpose} |\n"
@@ -306,21 +392,25 @@ if [ -x "$HOME/.local/bin/edgepad" ]; then
 fi
 
 DAEMON_STATUS=""
-for unit in surface-dtx-daemon "iptsd@dev-hidraw4" bluetooth ufw keyd fcitx5; do
+for unit in surface-dtx-daemon "iptsd@dev-hidraw4" iio-sensor-proxy cosmic-greeter cosmic-greeter-daemon greetd sddm bluetooth ufw keyd fcitx5; do
     if systemctl is-active "$unit" &>/dev/null; then
         DAEMON_STATUS="${DAEMON_STATUS}- **$unit** (system): \`active\`\n"
     fi
 done
-for uunit in edgepad spotify-soloist onedrive omarchy-aether-cycler.timer; do
-    if systemctl --user is-active "$uunit" &>/dev/null; then
-        DAEMON_STATUS="${DAEMON_STATUS}- **$uunit** (user): \`active\`\n"
+USER_DAEMON_STATUS=""
+for unit in cosmic-autorotate-tray cosmic-touch-hold-click edgepad spotify-soloist onedrive omarchy-aether-cycler.timer droidloom superwhisper owed omarchy-fcitx5; do
+    if systemctl --user is-active "$unit" &>/dev/null; then
+        USER_DAEMON_STATUS="${USER_DAEMON_STATUS}- **$unit**: \`active\`\n"
     fi
 done
 
-HYPR_ERRS=$(hyprctl configerrors 2>/dev/null || true)
-HYPR_ERR_STATUS="None (clean)"
-if [ -n "$HYPR_ERRS" ] && [ "$HYPR_ERRS" != "ok" ]; then
-    HYPR_ERR_STATUS="Active errors detected (run 'hyprctl configerrors')"
+HYPR_ERR_STATUS="N/A — active session is \`$SESSION_DESKTOP\` (Hyprland not running)"
+if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && command -v hyprctl &>/dev/null; then
+    HYPR_ERRS=$(hyprctl configerrors 2>/dev/null || true)
+    HYPR_ERR_STATUS="None (clean)"
+    if [ -n "$HYPR_ERRS" ] && [ "$HYPR_ERRS" != "ok" ]; then
+        HYPR_ERR_STATUS="Active errors detected (run 'hyprctl configerrors')"
+    fi
 fi
 
 # --- 11. Generate references/current-state.md ---
@@ -334,7 +424,9 @@ Live system snapshot automatically generated on $(date).
 - **OS**: $SYS_OS
 - **Kernel**: \`$SYS_KERNEL\`
 - **Shell**: \`${SHELL:-/usr/bin/bash}\`
-- **Compositor**: $(hyprctl version 2>/dev/null | head -n 1 || echo "Hyprland (Version query unavailable)")
+- **Active Session**: \`$SESSION_DESKTOP\` (\`${XDG_SESSION_TYPE:-unknown}\`)
+- **Compositor**: $COMPOSITOR_INFO
+- **Display Manager**: $DISPLAY_MANAGER
 - **Active Profiles**: $SYS_ACTIVE_PROFILES
 
 ## System Specs & Display
@@ -344,14 +436,22 @@ Live system snapshot automatically generated on $(date).
 - **RAM**: $SYS_RAM
 - **Primary Display**: $SYS_PRIMARY_DISPLAY
 
+## Installed Wayland Sessions
+$(printf '%b' "$WAYLAND_SESSIONS")
+
 ## Key Installed Packages & Utilities
 
 | Package | Version | Purpose |
 |---------|---------|---------|
-$(echo -e "$PACKAGE_TABLE")
+$(printf '%b' "$PACKAGE_TABLE")
 
-## Active Hardware Daemons & Services
-$(echo -e "$DAEMON_STATUS")
+## Active System Daemons & Services
+$(printf '%b' "$DAEMON_STATUS")
+$(if [ -n "$USER_DAEMON_STATUS" ]; then
+    echo ""
+    echo "## Active User Services"
+    printf '%b' "$USER_DAEMON_STATUS"
+fi)
 
 ## Compositor Health
 - **Hyprland Errors**: $HYPR_ERR_STATUS

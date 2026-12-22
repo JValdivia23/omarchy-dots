@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=COSMIC Auto-Rotate Tray
+Comment=Top-bar auto-rotate toggle using iio-sensor-proxy and cosmic-randr
+Exec=systemctl --user start cosmic-autorotate-tray.service
+Icon=rotation-allowed-symbolic
+OnlyShowIn=COSMIC;
+X-GNOME-Autostart-enabled=true

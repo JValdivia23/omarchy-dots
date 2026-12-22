@@ -1,0 +1,11 @@
+# Exclude adult web apps and launcher from surface-go3 (shared kid-friendly tablet)
+.local/share/applications/XH.desktop
+.local/share/applications/PH.desktop
+.local/share/applications/Hanime.desktop
+.local/share/applications/icons/XH.png
+.local/share/applications/icons/Phub.png
+.local/share/applications/icons/Hanime.png
+.local/bin/xh-launch
+
+# Disable EdgePad touchpad edge gestures across all sessions on surface-go3
+.config/systemd/user/edgepad.service

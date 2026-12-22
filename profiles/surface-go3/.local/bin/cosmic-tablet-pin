@@ -1,0 +1,145 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Configure tablet-style PIN login/unlock for COSMIC + passwordless LUKS boot
+# on Surface Go 3. Keeps full Linux password as fallback and required for sudo/SSH.
+
+PIN_FILE="/etc/cosmic-pin"
+PAM_LOGIN="/etc/pam.d/login"
+PAM_BACKUP="/etc/pam.d/login.bak"
+TARGET_USER="${SUDO_USER:-$USER}"
+
+usage() {
+  cat <<EOF
+Usage: cosmic-tablet-pin [setup|--change-pin|--disable]
+
+  setup         Configure PAM PIN auth, set PIN, and enable passwordless LUKS boot (default)
+  --change-pin  Update your login/lock-screen PIN only
+  --disable     Remove PIN auth and restore $PAM_LOGIN
+EOF
+}
+
+require_root() {
+  if (( EUID != 0 )); then
+    exec sudo -- "$0" "$@"
+  fi
+}
+
+configure_pam() {
+  if [[ ! -f /usr/lib/security/pam_pwdfile.so ]]; then
+    echo "Installing libpam_pwdfile..."
+    pacman -S --needed --noconfirm libpam_pwdfile
+  fi
+
+  if [[ ! -f "$PAM_BACKUP" ]]; then
+    cp "$PAM_LOGIN" "$PAM_BACKUP"
+  fi
+
+  cat > "$PAM_LOGIN" <<'EOF'
+#%PAM-1.0
+
+auth       requisite    pam_nologin.so
+auth       required     pam_faillock.so preauth silent deny=10 unlock_time=120
+auth       sufficient   pam_pwdfile.so pwdfile=/etc/cosmic-pin
+auth       include      system-local-login
+account    include      system-local-login
+session    include      system-local-login
+password   include      system-local-login
+EOF
+  chmod 644 "$PAM_LOGIN"
+  echo "Configured $PAM_LOGIN (backup at $PAM_BACKUP)."
+}
+
+set_pin() {
+  local pin1 pin2 hash
+  while true; do
+    read -r -s -p "Enter new tablet PIN for $TARGET_USER (4+ digits recommended): " pin1
+    echo
+    if [[ -z "$pin1" ]]; then
+      echo "PIN cannot be empty."
+      continue
+    fi
+    read -r -s -p "Confirm new tablet PIN: " pin2
+    echo
+    if [[ "$pin1" != "$pin2" ]]; then
+      echo "PINs did not match. Try again."
+      continue
+    fi
+    break
+  done
+
+  hash=$(printf '%s' "$pin1" | mkpasswd -m sha-512 --stdin)
+  unset pin1 pin2
+
+  umask 077
+  if [[ -f "$PIN_FILE" ]]; then
+    grep -v "^${TARGET_USER}:" "$PIN_FILE" > "${PIN_FILE}.tmp" || true
+  else
+    : > "${PIN_FILE}.tmp"
+  fi
+  printf '%s:%s\n' "$TARGET_USER" "$hash" >> "${PIN_FILE}.tmp"
+  mv -f "${PIN_FILE}.tmp" "$PIN_FILE"
+  chown root:root "$PIN_FILE"
+  chmod 600 "$PIN_FILE"
+  echo "Saved PIN hash for $TARGET_USER in $PIN_FILE."
+}
+
+enable_greeter_osk() {
+  # Enable on-screen keyboard on cosmic-greeter by default
+  local greeter_osk_dir="/var/lib/cosmic-greeter/.config/cosmic/com.system76.CosmicOSK/v1"
+  mkdir -p "$greeter_osk_dir"
+  printf 'true\n' > "$greeter_osk_dir/always_shown"
+  printf 'true\n' > "$greeter_osk_dir/ime_activation"
+  chown -R cosmic-greeter:cosmic-greeter /var/lib/cosmic-greeter/.config 2>/dev/null || true
+  echo "Enabled cosmic-osk for cosmic-greeter."
+}
+
+enable_passwordless_boot() {
+  if omarchy-setup-security-passwordless-login --active >/dev/null 2>&1; then
+    echo "Omarchy passwordless boot is already active."
+  else
+    echo
+    echo "Enabling Omarchy passwordless LUKS boot (enter your current disk encryption password):"
+    omarchy-setup-security-passwordless-login always
+  fi
+}
+
+disable_pin() {
+  if [[ -f "$PAM_BACKUP" ]]; then
+    cp "$PAM_BACKUP" "$PAM_LOGIN"
+    chmod 644 "$PAM_LOGIN"
+    echo "Restored $PAM_LOGIN from $PAM_BACKUP."
+  else
+    echo "No backup found at $PAM_BACKUP; please check $PAM_LOGIN manually." >&2
+  fi
+  rm -f "$PIN_FILE"
+  echo "Removed $PIN_FILE."
+}
+
+MODE="${1:-setup}"
+case "$MODE" in
+  setup)
+    require_root "$@"
+    configure_pam
+    set_pin
+    enable_greeter_osk
+    enable_passwordless_boot
+    echo
+    echo "Done! Reboot to test silent LUKS unlock + PIN login in COSMIC."
+    ;;
+  --change-pin)
+    require_root "$@"
+    set_pin
+    ;;
+  --disable)
+    require_root "$@"
+    disable_pin
+    ;;
+  -h|--help)
+    usage
+    ;;
+  *)
+    usage >&2
+    exit 2
+    ;;
+esac

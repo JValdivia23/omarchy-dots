@@ -2,6 +2,18 @@
 
 A dated log of all package changes, configurations, script modifications, and hardware upgrades.
 
+## [2.54.0] - 2026-12-22
+### Removed
+- **Disabled EdgePad Across All Sessions on `surface-go3`** *(Device-Specific Setting)*:
+  - Stopped and disabled `edgepad.service` (`systemctl --user disable --now edgepad.service`), removing `~/.config/systemd/user/graphical-session.target.wants/edgepad.service` and `~/.config/systemd/user/edgepad.service`.
+  - Added `.config/systemd/user/edgepad.service` to `profiles/surface-go3/.core-exclude` so `~/dotfiles/install.sh` neither re-stows the unit nor re-enables/starts it on `surface-go3`, while keeping `core/` untouched for other machines.
+  - Intentionally kept `/etc/udev/rules.d/70-edgepad.rules` and `/etc/modules-load.d/uinput.conf` in place because `cosmic-touch-hold-click.service` relies on the `/dev/uinput` `uaccess` ACL (`user:user:rw-`).
+
+### Verification
+- `~/dotfiles/install.sh --only-stow </dev/null` and `systemctl --user daemon-reload` left `~/.config/systemd/user/edgepad.service` and `graphical-session.target.wants/edgepad.service` absent (`inactive` / `not-found`, no running `edgepad` daemon).
+- `~/dotfiles/install.sh --dry-run </dev/null` confirmed Stow passes `--ignore=\.config/systemd/user/edgepad\.service$` for `core`.
+- `cosmic-touch-hold-click.service` remains `active` and `getfacl /dev/uinput` retains `user:user:rw-`.
+
 ## [2.53.0] - 2026-12-22
 ### Fixed
 - **COSMIC Battery Applet `NaN%` Keyboard Backlight (`surface-go3`)** *(Universal Upstream Package Fix; triggered on `surface-go3` because Type Cover `045e:09b5` exposes no `/sys/class/leds/*kbd_backlight*` node)*:

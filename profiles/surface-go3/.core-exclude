@@ -6,3 +6,6 @@
 .local/share/applications/icons/Phub.png
 .local/share/applications/icons/Hanime.png
 .local/bin/xh-launch
+
+# Disable EdgePad touchpad edge gestures across all sessions on surface-go3
+.config/systemd/user/edgepad.service

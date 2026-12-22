@@ -2,6 +2,18 @@
 
 A dated log of all package changes, configurations, script modifications, and hardware upgrades.
 
+## [2.53.0] - 2026-12-22
+### Fixed
+- **COSMIC Battery Applet `NaN%` Keyboard Backlight (`surface-go3`)** *(Universal Upstream Package Fix; triggered on `surface-go3` because Type Cover `045e:09b5` exposes no `/sys/class/leds/*kbd_backlight*` node)*:
+  - Diagnosed `cosmic-applet-battery` (`cosmic-applets 1:1.12.0-1`) displaying `NaN%` (`0 / 0`) because `upower 1.91.5-1` still exported `/org/freedesktop/UPower/KbdBacklight` with `NativePath = ""`, `GetBrightness() = 0`, and `GetMaxBrightness() = 0` while `cosmic-settings-daemon` correctly reported `KeyboardBrightness = -1`.
+  - Downloaded `upower-1.91.6-1-x86_64.pkg.tar.zst` (+ `.sig`) from Arch `extra` (full-trust PGP signature from Jan Alexander Steffens `heftig@archlinux.org`; identical dependencies and `libupower-glib.so=3-64` ABI to `1.91.5-1`), installed it via `pkexec pacman -U`, restarted `upower.service`, and restarted `cosmic-applet-battery` (`1725` -> `34781`).
+  - Documented the issue in `references/gotchas/18-cosmic-upower-kbd-backlight-nan.md` and indexed it in `references/gotchas/INDEX.md`.
+  - Note: `stable-mirror.omarchy.org` was still on the 2026-12-04 snapshot (`upower 1.91.5-1`); future `omarchy update` runs will reconcile once the mirror advances to `>= 1.91.6-1`.
+
+### Verification
+- `pacman -Q upower` reported `upower 1.91.6-1`; `systemctl is-active upower.service` returned `active` with no errors in `journalctl -u upower`.
+- `busctl tree org.freedesktop.UPower` no longer lists `/org/freedesktop/UPower/KbdBacklight` and `GetMaxBrightness` returns `Object does not exist at path “/org/freedesktop/UPower/KbdBacklight”`.
+
 ## [2.52.0] - 2026-12-22
 ### Changed
 - **Refreshed `system-personalization` Skill & Probing Scripts for `surface-go3`** *(Device-Specific Snapshot + General Script Improvement)*:

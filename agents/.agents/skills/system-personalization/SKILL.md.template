@@ -46,7 +46,7 @@ Complete documentation of this machine's configuration and personalization. This
 | Managing status bar / widgets | `omarchy` | Edit `~/.config/omarchy/shell.json` or `omarchy bar ...` |
 | Switching or creating themes | `omarchy` | Use `omarchy theme set <name>` or overlay `~/.config/omarchy/themes/` |
 | Creating Webapps | `omarchy` | Use `omarchy webapp install [name] [url] [icon]` |
-| Checking hardware & display specs | `system-personalization` | Read [`references/hardware.md`](references/hardware.md) (e.g. 3000x2000 scale 2) |
+| Checking hardware & display specs | `system-personalization` | Read [`references/hardware.md`](references/hardware.md) (live specs for this host) |
 | Device quirks & tablet detach | `system-personalization` | Read [`references/gotchas/`](references/gotchas/INDEX.md) and profile binds |
 | macOS navigation & user shortcuts | `system-personalization` | Read [`references/keybindings.md`](references/keybindings.md) & `bindings-common.lua` |
 | Machine change tracking | `system-personalization` | Update [`references/changelog.md`](references/changelog.md) |
@@ -83,7 +83,7 @@ Complete documentation of this machine's configuration and personalization. This
 
 | Host / Profile | Default Session & Display Manager | Rationale & Guardrail |
 |----------------|-----------------------------------|-----------------------|
-| `surface-go3` | **COSMIC** (`cosmic.desktop`) via `cosmic-greeter.service` | **Tablet mode is desired** (auto-rotation, `SW_TABLET_MODE`-driven auto-OSK, PIN unlock, short-hold touch-to-click). Keep COSMIC as the default session on `surface-go3`; do not revert to `greetd`/Hyprland by default unless explicitly requested (Hyprland remains selectable in `cosmic-greeter`). |
+| `surface-go3` | **COSMIC** (`cosmic.desktop`) via `cosmic-greeter.service` | **Tablet mode is desired** (auto-rotation, `SW_TABLET_MODE`-driven auto-OSK, PIN unlock, short-hold touch-to-click). Keep COSMIC as the default session on `surface-go3`; do not revert to `greetd`/Hyprland by default unless explicitly requested. Hyprland and **Plasma Mobile** (`plasma-mobile.desktop`) remain selectable in `cosmic-greeter`; `plasma.desktop` (`Plasma (Wayland)`) is present from `plasma-workspace` without `plasma-desktop` (`org.kde.plasma.desktop` shell not installed). |
 
 ---
 

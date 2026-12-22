@@ -24,7 +24,7 @@ lscpu 2>/dev/null | grep -i "Model name" | sed -e 's/.*:[[:space:]]*//' | head -
 echo "Cores/Threads: $(nproc 2>/dev/null || echo 'Unknown')"
 
 echo -e "\n=== GPU(s) ==="
-lspci 2>/dev/null | grep -i -E "vga|3d" | sed -e 's/.*controller: //;s/.*controller [0-9a-fA-F:]* //;s/ (rev .*//' || echo "No PCI GPU detected"
+lspci 2>/dev/null | grep -iE "(VGA compatible|3D|Display) controller" | sed -e 's/.*controller: //;s/.*controller [0-9a-fA-F:]* //;s/ (rev .*//' || echo "No PCI GPU detected"
 
 echo -e "\n=== MEMORY & SWAP ==="
 free -h | awk 'NR<=2 {print $0}'

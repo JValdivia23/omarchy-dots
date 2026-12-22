@@ -1,11 +1,11 @@
 ---
 name: system-personalization
-description: "Comprehensive system personalization tracker for xps (XPS 13 DX13260) — OS, hardware, configs, keybindings, modular gotchas, and changelog. Self-improving: update after every change."
+description: "Comprehensive system personalization tracker for surface-go3 (Surface Go 3) — OS, hardware, configs, keybindings, modular gotchas, and changelog. Self-improving: update after every change."
 version: 2.0.0
 tags: [system, personalization, dotfiles, desktop, hyprland, lua, omarchy, gotchas, changelog]
 ---
 
-# System Personalization (`xps` - XPS 13 DX13260)
+# System Personalization (`surface-go3` - Surface Go 3)
 
 Complete documentation of this machine's configuration and personalization. This is a **self-improving skill** — after any system configuration change, software install, or gotcha discovery, update this skill's references ([`references/changelog.md`](references/changelog.md) and individual gotchas in [`references/gotchas/`](references/gotchas/INDEX.md)).
 
@@ -46,7 +46,7 @@ Complete documentation of this machine's configuration and personalization. This
 | Managing status bar / widgets | `omarchy` | Edit `~/.config/omarchy/shell.json` or `omarchy bar ...` |
 | Switching or creating themes | `omarchy` | Use `omarchy theme set <name>` or overlay `~/.config/omarchy/themes/` |
 | Creating Webapps | `omarchy` | Use `omarchy webapp install [name] [url] [icon]` |
-| Checking hardware & display specs | `system-personalization` | Read [`references/hardware.md`](references/hardware.md) (e.g. 3000x2000 scale 2) |
+| Checking hardware & display specs | `system-personalization` | Read [`references/hardware.md`](references/hardware.md) (live specs for this host) |
 | Device quirks & tablet detach | `system-personalization` | Read [`references/gotchas/`](references/gotchas/INDEX.md) and profile binds |
 | macOS navigation & user shortcuts | `system-personalization` | Read [`references/keybindings.md`](references/keybindings.md) & `bindings-common.lua` |
 | Machine change tracking | `system-personalization` | Update [`references/changelog.md`](references/changelog.md) |
@@ -68,14 +68,14 @@ Complete documentation of this machine's configuration and personalization. This
 
 | Category | Detail |
 |----------|--------|
-| **Hostname** | `xps` |
-| **Hardware / Model** | `XPS 13 DX13260` |
-| **OS** | `Omarchy 4.5.0rc3` |
-| **Kernel** | `7.2.15-1-omarchy` |
-| **CPU** | `Intel(R) Core(TM) 5 320` |
-| **GPU** | `Intel Corporation Wildcat Lake [Intel Graphics]` |
-| **Primary Display** | `eDP-1 (2560x1600@120Hz, scale 1.25)` |
-| **Active Profiles** | `xps,laptop` |
+| **Hostname** | `surface-go3` |
+| **Hardware / Model** | `Surface Go 3` |
+| **OS** | `Omarchy 4.6.1` |
+| **Kernel** | `7.3.10-1-omarchy` |
+| **CPU** | `Intel(R) Core(TM) i3-10100Y CPU @ 1.30GHz` |
+| **GPU** | `Intel Corporation UHD Graphics 615` |
+| **Primary Display** | `eDP-1 (1920x1280@60Hz, scale 1.5)` |
+| **Active Profiles** | `surface-go3, laptop` |
 
 ---
 
@@ -83,7 +83,7 @@ Complete documentation of this machine's configuration and personalization. This
 
 | Host / Profile | Default Session & Display Manager | Rationale & Guardrail |
 |----------------|-----------------------------------|-----------------------|
-| `surface-go3` | **COSMIC** (`cosmic.desktop`) via `cosmic-greeter.service` | **Tablet mode is desired** (auto-rotation, `SW_TABLET_MODE`-driven auto-OSK, PIN unlock, short-hold touch-to-click). Keep COSMIC as the default session on `surface-go3`; do not revert to `greetd`/Hyprland by default unless explicitly requested (Hyprland remains selectable in `cosmic-greeter`). |
+| `surface-go3` | **COSMIC** (`cosmic.desktop`) via `cosmic-greeter.service` | **Tablet mode is desired** (auto-rotation, `SW_TABLET_MODE`-driven auto-OSK, PIN unlock, short-hold touch-to-click). Keep COSMIC as the default session on `surface-go3`; do not revert to `greetd`/Hyprland by default unless explicitly requested. Hyprland and **Plasma Mobile** (`plasma-mobile.desktop`) remain selectable in `cosmic-greeter`; `plasma.desktop` (`Plasma (Wayland)`) is present from `plasma-workspace` without `plasma-desktop` (`org.kde.plasma.desktop` shell not installed). |
 
 ---
 

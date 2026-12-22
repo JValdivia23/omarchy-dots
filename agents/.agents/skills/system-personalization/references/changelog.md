@@ -2,16 +2,32 @@
 
 A dated log of all package changes, configurations, script modifications, and hardware upgrades.
 
+## [2.52.0] - 2026-12-22
+### Changed
+- **Refreshed `system-personalization` Skill & Probing Scripts for `surface-go3`** *(Device-Specific Snapshot + General Script Improvement)*:
+  - Updated `agents/.agents/skills/system-personalization/scripts/init-skill.sh` to match `install.sh`'s `surface-go3` auto-detection, probe displays via `cosmic-randr list` (ANSI-stripped) when `HYPRLAND_INSTANCE_SIGNATURE` is unset, report active session/compositor/`display-manager.service`/installed `/usr/share/wayland-sessions/` (flagging when `plasma.desktop` lacks `org.kde.plasma.desktop`), detect `ELAN`/Surface/HID input devices, include COSMIC/Plasma/Droidloom/ArtCraft/streaming packages and active system/user services, and report Hyprland errors as N/A when Hyprland is not running.
+  - Fixed the PCI GPU regex in both `scripts/init-skill.sh` and `scripts/snapshot.sh` from `vga|3d` to `(VGA compatible|3D|Display) controller` so Intel's `Non-VGA unclassified device` Sensor Hub is no longer reported as a GPU.
+  - Updated `SKILL.md.template` to replace the stale `(e.g. 3000x2000 scale 2)` note and record `Plasma Mobile` vs. absent `plasma-desktop` under `surface-go3` session preferences.
+  - Re-ran `init-skill.sh` to regenerate `SKILL.md`, `references/hardware.md`, and `references/current-state.md` from live `surface-go3` state (`Omarchy 4.6.1`, kernel `7.3.10-1-omarchy`, `Intel(R) Core(TM) i3-10100Y CPU @ 1.30GHz`, `Intel Corporation UHD Graphics 615`, `eDP-1 (1920x1280@60Hz, scale 1.5)`, `surface-go3, laptop`).
+  - Added missing `03-surface-go3-scaling-and-touch.md` entry to `references/gotchas/INDEX.md` and symlinked `profiles/surface-go3/gotchas/12-cosmic-touch-segmented-button-hold-click.md` into `~/.agents/skills/system-personalization/references/gotchas/`.
+
+### Verification
+- `bash -n` passed on `init-skill.sh` and `snapshot.sh`; `init-skill.sh` auto-detected `surface-go3, laptop`, `UHD Graphics 615`, `eDP-1 (1920x1280@60Hz, scale 1.5)`, and `cosmic-greeter.service` cleanly.
+
 ## [2.51.0] - 2026-12-20
 ### Added
 - **Droidloom Native Wayland Android Runtime with Google Apps (`surface-go3`)** *(Device-Specific Setting)*:
   - Added `/etc/pacman.d/droidloom.conf` (`[droidloom]`, `SigLevel = Never`, `https://denialwm.github.io/droidloom/x86_64` with GitHub Releases `CacheServer`) and appended `Include = /etc/pacman.d/droidloom.conf` to `/etc/pacman.conf` (backup at `/etc/pacman.conf.droidloom.bak`).
   - Installed `droidloom-runtime` (`0.1.0-67`), `droidloom-image` (`0.1.0-67`), `droidloom-base` (`0.1.0-65`), `droidloom-gapps` (`4.9.20260513-65`), `android-tools` (`37.0.0.p1-1`), and `fmt` (`12.2.0-1`) via `pacman -S --needed`.
   - Initialized Droidloom via `droidloomctl start` as user `user` (UID 1000): created `/etc/droidloom/{cell.json,runtime.env,package-state.json}`, `/etc/polkit-1/rules.d/49-droidloom.rules`, and `/var/lib/droidloom/users/1000/data`, enabled `droidloom.service` (user session autostart), and configured native Intel GPU (`i915`, `/dev/dri/renderD128` Mesa) rendering on top of `linux-omarchy`'s built-in `CONFIG_ANDROID_BINDER_IPC_RUST=y`.
+- **Aurora Store in Droidloom & Sober (Roblox for Linux) (`surface-go3`)** *(Device-Specific Setting)*:
+  - Installed Aurora Store (`com.aurora.store`, versionCode `76` from F-Droid) into Droidloom via `droidloomctl install` for anonymous Play Store APK downloads.
+  - Added Flathub user remote (`--user`) and installed **Sober** (`org.vinegarhq.Sober` `1.8.0`) as a user Flatpak (`~/.local/share/flatpak/exports/share/applications/org.vinegarhq.Sober.desktop`) for native x86-64 Roblox on Linux.
 
 ### Verification
 - `droidloomctl start` reported `Droidloom is running; Android is ready` with native Intel GPU Mesa rendering (`GPU forwarding is off`).
-- `droidloomctl applications` listed `Play Store` (`com.android.vending`), `Settings` (`com.android.settings`), and `Files` (`com.android.documentsui`), with 3 matching `droidloom-*.desktop` launchers generated in `~/.local/share/applications/` for COSMIC.
+- `droidloomctl applications` listed `Play Store` (`com.android.vending`), `Aurora Store` (`com.aurora.store`), `Settings` (`com.android.settings`), and `Files` (`com.android.documentsui`), with matching `droidloom-*.desktop` launchers generated in `~/.local/share/applications/` for COSMIC.
+- `flatpak list --app` confirmed `Sober` (`org.vinegarhq.Sober 1.8.0`, `user`) with its exported desktop launcher.
 
 ## [2.50.0] - 2026-12-20
 ### Added

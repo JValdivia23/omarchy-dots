@@ -35,6 +35,8 @@ These gotchas represent core operating guardrails across all installations runni
 | [`23-omarchy-background-reused-symlink-cache.md`](23-omarchy-background-reused-symlink-cache.md) | Reused Background Symlink Path Snaps Back to Cached Wallpaper | Display | Universal | Warning |
 | [`24-edgepad-inward-swipes.md`](24-edgepad-inward-swipes.md) | Inward swipes change brightness or volume after leaving the edge | Input | Universal (Laptops) | Warning |
 | [`25-cosmic-upower-kbd-backlight-nan.md`](25-cosmic-upower-kbd-backlight-nan.md) | COSMIC Battery Applet Keyboard Backlight Shows `NaN%` (UPower `1.91.5`) | Power / Wayland / System | Universal (COSMIC + UPower 1.91.5) | Info |
+| [`26-gtk-test-runtime.md`](26-gtk-test-runtime.md) | Give isolated GTK tests a private runtime directory | System / Wayland | Universal (Linux) | Warning |
+| [`27-sshd-effective-config.md`](27-sshd-effective-config.md) | Check OpenSSH option names across versions | System / Security | Universal (OpenSSH) | Info |
 
 ---
 

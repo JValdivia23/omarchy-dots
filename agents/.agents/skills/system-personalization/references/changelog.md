@@ -2,6 +2,14 @@
 
 A dated log of all package changes, configurations, script modifications, and hardware upgrades.
 
+## [2.86.0] - 2026-12-23
+### Added
+- **Surface Go 3 Wi-Fi access from the MacBook** *(device-specific pairing)*: `ssh surface-go3` and `sftp surface-go3` use the existing `~/.ssh/config.local` include, a dedicated Ed25519 identity and a pinned host key. These machine-local files stay outside the repository. The Surface accepts that key for a single account through `surface-wifi.socket` on the paired Wi-Fi profile and local subnet. The desktop guide covers disconnection and revocation.
+- Documented [OpenSSH option capitalization](gotchas/27-sshd-effective-config.md) and [private runtime directories for isolated GTK tests](gotchas/26-gtk-test-runtime.md).
+
+### Verification
+- Checked `ssh -G surface-go3`, repeated SSH logins, SFTP and rejection without public-key authentication. Confirmed `systemctl is-enabled surface-wifi.socket`, the Wi-Fi device dependency, and the effective authentication settings. The standard SSH server stays disabled on the Surface.
+
 ## [surface-go3 / 2.55.0] - 2026-12-22
 ### Added
 - **Reinstall Readiness for `surface-go3` (`install.sh`, `profiles/surface-go3/`)** *(Device-Specific Setting + General Installer Support)*:
